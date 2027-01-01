@@ -78,6 +78,9 @@ dialog{border:0;padding:16px;width:100%;max-width:880px;max-height:94dvh;margin:
 const CLIENT_ID = 'xa_34fc5456d534026657d19703e006a3ef';
 const SCOPE = 'training:read activities:read';           // read-only
 const DEFAULTS = { goal: 320, ride: 'Saturday Shoot Out', day: 6, time: '07:00', rampFrom: '2026-12-12' };
+// The Shoot Out loop. Its start, finish and the corner the short cut misses are read from
+// one of the rider's own rides in Xert (seconds into that ride), so no locations sit in this file.
+const LOOP = { name: 'Inverloch/Wonny/Cape loop', day: '2026-11-21', start: 630, finish: 4152, via: 2622 };
 // -----------------------------------------------------
 const HOST = 'https://www.xertonline.com/oauth/';
 const $ = s => document.querySelector(s);
@@ -96,7 +99,7 @@ const canConnect = window.top === window.self && !!crypto.subtle && (location.pr
 const DAY = 864e5, DAYS = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
 const num = v => v === null || v === undefined || v === '' || !isFinite(v) ? null : +v;
 const f = (v, d = 0, u = '') => num(v) === null ? '–' : (+v).toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d }) + u;
-const sign = (v, d = 0, u = '') => num(v) === null ? '–' : (v > 0 ? '+' : v < 0 ? '−' : '') + f(Math.abs(v), d, u);
+const sign = (v, d = 0, u = '') => num(v) === null ? '–' : ((v = +(+v).toFixed(d)) > 0 ? '+' : v < 0 ? '−' : '') + f(Math.abs(v), d, u);
 const when = (t, o) => new Date(t).toLocaleString(undefined, o);
 const dm = t => when(t, { day: 'numeric', month: 'short' });
 const dmy = t => when(t, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
@@ -209,7 +212,7 @@ async function load() {
   ['v2/training_info', 'v2/training/status', 'v2/fitness/history', 'training/recovery'].forEach((n, i) => { if (v(i)) seen[n] = v(i); });
   const lost = res.find(r => r.reason?.signedOut || r.reason?.status === 401);
   busy = false; $('#refresh').disabled = false;
-  if (lost) { store.del('tok'); store.del('cache'); data = null; demo = true; await load(); banner(); fail('Xert signed this app out. Press Connect to sign in again.'); return; }
+  if (lost) { ['tok', 'cache', 'shoot', 'loop'].forEach(store.del); shootFor = null; data = null; demo = true; await load(); banner(); fail('Xert signed this app out. Press Connect to sign in again.'); return; }
   const bad = res.map((r, i) => r.status === 'rejected' ? names[i] + ' (' + r.reason.message + ')' : '').filter(Boolean);
   if (bad.length === res.length && old) { fail('Couldn\'t reach Xert, so this is your last saved data.'); render(); return; }
   data = {
@@ -222,6 +225,87 @@ async function load() {
   if (!demo) store.set('cache', data);
   if (bad.length) fail('Xert didn\'t return: ' + bad.join('; ') + '.');
   render();
+}
+
+// ---------- Shoot Out numbers ----------
+//<analysis>
+const metres = (a, b) => { const k = Math.PI / 180; return 6371000 * Math.hypot((b[1] - a[1]) * k * Math.cos(a[0] * k), (b[0] - a[0]) * k); };
+// Normalised power: 30-second rolling average, to the 4th power, averaged, 4th root. Best window of `secs`.
+function bestNP(watts, secs) {
+  const q = []; let sum = 0, run = 0, top = 0;
+  for (let i = 0; i < watts.length; i++) {
+    sum += watts[i]; if (i >= 30) sum -= watts[i - 30];
+    q.push((sum / Math.min(30, i + 1)) ** 4); run += q[i]; if (i >= secs) run -= q[i - secs];
+    if (i >= secs - 1) top = Math.max(top, run);
+  }
+  return watts.length < secs ? null : (top / secs) ** .25;
+}
+// One value a second, whatever the recording did. Stops count as 0 W.
+function perSecond(st, res) {
+  const n = st.power?.length || 0, T = i => Array.isArray(st.time) && isFinite(st.time[i]) ? Math.round(st.time[i] - st.time[0]) : i * res, w = [];
+  for (let i = 0; i < n; i++) { const t = T(i), v = Math.max(0, +st.power[i] || 0); if (t > 86400) break; while (w.length < t) w.push(res > 1 && t - w.length < res ? v : 0); w[t] = v; }
+  return { w, T };
+}
+function analyse(st, res, seg) {
+  const { w, T } = perSecond(st, res), out = { np50: w.length ? bestNP(w, 3000) : null, loop: null };
+  if (!seg || !Array.isArray(st.lat) || !Array.isArray(st.lng)) return out;
+  const P = st.lat.map((v, i) => v == null || st.lng[i] == null || (!v && !st.lng[i]) ? null : [+v, +st.lng[i]]), d = [0];
+  for (let i = 1, last = P[0]; i < P.length; i++) { d[i] = d[i - 1] + (last && P[i] ? metres(last, P[i]) : 0); if (P[i]) last = P[i]; }
+  const passes = a => { const o = []; let b = null; P.forEach((p, i) => { const m = p ? metres(p, a) : 1e9; if (m < 60) { if (!b || m < b[1]) b = [i, m]; } else if (b) { o.push(b[0]); b = null; } }); if (b) o.push(b[0]); return o; };
+  const ends = passes(seg.finish), via = passes(seg.via);
+  for (const i of passes(seg.start)) for (const j of ends) if (j > i && d[j] - d[i] > 32e3 && d[j] - d[i] < 38e3) {
+    const secs = T(j) - T(i), np = bestNP(w.slice(T(i), T(j) + 1), T(j) - T(i) + 1);
+    if (!out.loop || secs < out.loop.secs) out.loop = { secs, full: via.some(k => k > i && k < j), np };
+  }
+  return out;
+}
+//</analysis>
+const clockOf = v => num(v) === null ? '–' : Math.floor(v / 60) + ':' + String(Math.round(v % 60)).padStart(2, '0');
+const shootKey = () => demo ? 'shoot.demo' : 'shoot';
+let shoots = {}, shootFor = null, shootBusy = false, shootErr = '';
+const shootLoad = () => { if (shootFor !== demo) { shootFor = demo; shoots = demo ? {} : store.get('shoot', {}); } return shoots; };
+async function getLoop() {
+  if (demo) return DEMO_LOOP;
+  let g = store.get('loop'); if (g?.key === JSON.stringify(LOOP)) return g;
+  const t = ts(LOOP.day), j = await api('v2/activity', { from: iso(t), to: iso(t + DAY), include_details: 1 });
+  const a = (j.activities || []).map(ride).filter(x => x.dur >= LOOP.finish - 600).sort((x, y) => y.dur - x.dur)[0]; if (!a) return null;
+  const q = await api('v2/activity/' + encodeURIComponent(a.path), { include_session_data: 1 }), s = q.streams || {}; if (!s.lat || !s.lng) return null;
+  const at = x => { let b = 0; const n = s.lat.length, r = num(q.resolution) || 1; for (let i = 0; i < n; i++) { const T = k => s.time ? s.time[k] - s.time[0] : k * r; if (Math.abs(T(i) - x) < Math.abs(T(b) - x)) b = i; } return [+s.lat[b], +s.lng[b]]; };
+  g = { key: JSON.stringify(LOOP), start: at(LOOP.start), finish: at(LOOP.finish), via: at(LOOP.via) }; store.set('loop', g); return g;
+}
+async function readShoots() {        // one ride at a time: Xert allows 100 full rides an hour
+  if (shootBusy || !data) return; const mode = demo, all = shootLoad(); shootBusy = true; shootErr = '';
+  try {
+    let seg;
+    for (;;) {
+      const r = data && demo === mode && data.rides.filter(isGroup).find(x => !(x.path in all)); if (!r) break;
+      seg ??= (await getLoop()) || false;
+      const j = await api('v2/activity/' + encodeURIComponent(r.path), { include_session_data: 1 }); if (demo !== mode) break;
+      all[r.path] = analyse(j.streams || {}, num(j.resolution) || 1, seg); if (!mode) store.set('shoot', all);
+      if (ui.tab === 'group') drawShoots();
+    }
+  } catch (e) { shootErr = e.message; }
+  shootBusy = false; if (demo !== mode) readShoots(); else if (ui.tab === 'group') drawShoots();
+}
+function drawShoots() {
+  const box = $('#shoot'); if (!box || !data) return;
+  const all = shootLoad(), list = data.rides.filter(isGroup), got = list.filter(r => all[r.path]), A = r => all[r.path] || {}, np = got.filter(r => A(r).np50), last = list[0], prev = np.find(r => r !== last), kg = num(data.info?.weight);
+  const quick = full => got.filter(r => A(r).loop && A(r).loop.full === full).sort((a, b) => A(a).loop.secs - A(b).loop.secs)[0], qf = quick(true), qs = quick(false), top = [...np].sort((a, b) => A(b).np50 - A(a).np50)[0], lp = last && A(last).loop, wait = list.length - got.length;
+  const open = box.querySelector('details')?.open, route = l => l ? (l.full ? 'Full loop' : 'Short cut') : 'Not ridden';
+  box.innerHTML = `<h2>Your ${esc(cfg.ride)}s</h2>${!list.length ? `<p class="mute">No rides matched "${esc(cfg.ride)}" or a ${DAYS[cfg.day]} start near ${esc(cfg.time)}. Rides under 30 minutes and Zwift rides don't count. You can change the day and time in Settings.</p>` : `
+    <p>Last ride, ${dm(last.t)}</p><div class="stats">${stat(f(A(last).np50, 0, ' W'), 'Normalised power, best 50 min', A(last).np50 ? [kg ? f(A(last).np50 / kg, 2) + ' W/kg' : '', prev ? sign(A(last).np50 - A(prev).np50, 0, ' W') + ' on ' + dm(prev.t) : ''].filter(Boolean).join(', ') : got.includes(last) ? 'Ride was under 50 min' : '')}${stat(clockOf(lp?.secs), lp ? route(lp) + ' time' : 'Loop time', lp?.np ? f(lp.np, 0, ' W') + ' normalised for the loop' : got.includes(last) ? 'You didn\'t ride the loop' : '')}
+    ${stat(f(top && A(top).np50, 0, ' W'), 'Best 50 min here', top ? dm(top.t) : '')}${stat(clockOf(qf && A(qf).loop.secs), 'Fastest full loop here', qf ? dm(qf.t) : 'None yet in these rides')}</div>
+    ${np.length > 1 ? '<div id="c3" data-label="Best 50 minute normalised power for each ride" style="margin-top:8px"></div><p class="mute">Best 50 min normalised power, ride by ride.</p>' : ''}
+    <div class="scroll" style="margin-top:8px"><table><thead><tr><th>Date</th><th>50 min</th><th>Full loop</th><th>Short cut</th><th>XSS</th></tr></thead><tbody>${list.map(r => `<tr><td>${dm(r.t)}</td><td>${f(A(r).np50, 0, ' W')}</td><td>${A(r).loop?.full ? clockOf(A(r).loop.secs) : '–'}</td><td>${A(r).loop && !A(r).loop.full ? clockOf(A(r).loop.secs) : '–'}</td><td>${f(r.xss?.total)}</td></tr>`).join('')}</tbody></table></div>
+    <p class="mute">${shootErr ? 'Stopped reading rides: ' + esc(shootErr) + '. Refresh to carry on.' : wait ? 'Reading ride ' + (got.length + 1) + ' of ' + list.length : 'Loop is Strava\'s ' + LOOP.name + ', timed from Xert\'s GPS. The short cut skips Billson St.' + (qs ? ' Fastest short cut here: ' + clockOf(A(qs).loop.secs) + ', ' + dm(qs.t) + '.' : '')}</p>
+    ${data.blocks < 13 ? '<button id="year">Load the last 12 months</button>' : ''}`}`;
+  if (open && box.querySelector('details')) box.querySelector('details').open = true;
+  if (np.length > 1) { const pts = [...np].reverse().map(r => [r.t, A(r).np50]); lines($('#c3'), { series: [{ name: 'Best 50 min', color: 'var(--low)', pts }], unit: ' W', dots: pts, dotColor: 'var(--low)', dotNote: '', H: 200 }); }
+  const y = $('#year'); if (y) y.onclick = async () => {
+    y.disabled = true; y.textContent = 'Loading'; const d = data;
+    try { while (d.blocks < 13) { const n = await Promise.all([0, 1, 2].filter(i => d.blocks + i < 13).map(i => rides(d.blocks + i))); if (d !== data) return; d.rides = merge(d.rides, ...n); d.blocks = Math.min(13, d.blocks + 3); } } catch (x) { fail('Couldn\'t load older rides: ' + x.message); }
+    drawShoots(); readShoots();
+  };
 }
 
 // ---------- Charts ----------
@@ -247,7 +331,7 @@ function chart(host, draw, hit) {
   host.onpointermove = show; host.onpointerdown = show; host.onpointerleave = e => e.pointerType === 'mouse' && hide();
 }
 // series: [{name,color,pts:[[x,y],...]}], all in one unit
-function lines(host, { series, unit = '', dec = 0, goal, dots = [], xf = dm, xt = dmy, zero = false, H = 220 }) {
+function lines(host, { series, unit = '', dec = 0, goal, dots = [], dotColor = 'var(--alt)', dotNote = 'Breakthrough', xf = dm, xt = dmy, zero = false, H = 220 }) {
   const all = series.flatMap(s => s.pts); if (all.length < 2) { host.innerHTML = '<p class="mute">Not enough data for a chart yet.</p>'; return; }
   let x0 = Infinity, x1 = -Infinity, lo = Infinity, hi = -Infinity;
   for (const [x, y] of all) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); lo = Math.min(lo, y); hi = Math.max(hi, y); }
@@ -261,12 +345,12 @@ function lines(host, { series, unit = '', dec = 0, goal, dots = [], xf = dm, xt 
     for (let i = 0; i < 4; i++) { const x = x0 + (x1 - x0) * i / 3; o += `<text x="${X(x, w)}" y="${H - 4}" text-anchor="${['start', 'middle', 'middle', 'end'][i]}">${esc(xf(x))}</text>`; }
     if (goal) o += `<line x1="${L}" x2="${w - R}" y1="${Y(goal)}" y2="${Y(goal)}" stroke="var(--mute)" stroke-width="1.5" stroke-dasharray="6 4"/><text x="${w - R}" y="${Y(goal) - 6}" text-anchor="end">Goal ${f(goal)}${unit}</text>`;
     for (const s of series) if (s.pts.length) o += `<path d="M${s.pts.map(p => X(p[0], w).toFixed(1) + ' ' + Y(p[1]).toFixed(1)).join('L')}" fill="none" stroke="${s.color}" stroke-width="${s.thin ? 1 : 2}" stroke-linejoin="round" stroke-linecap="round"/>`;
-    for (const d of dots) o += `<circle cx="${X(d[0], w)}" cy="${Y(d[1])}" r="5" fill="var(--alt)" stroke="var(--bg)" stroke-width="2"/>`;
+    for (const d of dots) o += `<circle cx="${X(d[0], w)}" cy="${Y(d[1])}" r="5" fill="${dotColor}" stroke="var(--bg)" stroke-width="2"/>`;
     return o;
   }, (px, w) => {
     const x = x0 + (px - L) / (w - L - R) * (x1 - x0), near = s => s.pts.reduce((a, b) => Math.abs(b[0] - x) < Math.abs(a[0] - x) ? b : a);
     const at = near(series.find(s => s.pts.length))[0];
-    return { x: X(at, w), y1: T, y2: H - B, html: esc(xt(at)) + series.filter(s => s.pts.length).map(s => `<br>${esc(s.name)} <b>${f(near(s)[1], dec)}${unit}</b>`).join('') + (dots.some(d => d[0] === at) ? '<br>Breakthrough' : '') };
+    return { x: X(at, w), y1: T, y2: H - B, html: esc(xt(at)) + series.filter(s => s.pts.length).map(s => `<br>${esc(s.name)} <b>${f(near(s)[1], dec)}${unit}</b>`).join('') + (dotNote && dots.some(d => d[0] === at) ? '<br>' + dotNote : '') };
   });
 }
 const SYS = [['low', 'Low', 'var(--low)'], ['high', 'High', 'var(--high)'], ['peak', 'Peak', 'var(--peak)']];
@@ -348,21 +432,17 @@ function fitness() {
 function isGroup(r) { const d = new Date(r.t), [h] = cfg.time.split(':').map(Number); return r.name.toLowerCase().includes(cfg.ride.toLowerCase()) || (r.dur >= 1800 && !/^zwift/i.test(r.name) && d.getDay() === +cfg.day && Math.abs(d.getHours() - h) <= 2); }
 function group() {
   const at = nextRide(), rec = data.rideAt === at ? data.rec : null, st = data.status || {}, hrs = (at - Date.now()) / 36e5, day = DAYS[cfg.day];
-  const fr = text(rec?.freshness), list = data.rides.filter(isGroup);
+  const fr = text(rec?.freshness);
   const rodeToday = data.rides.some(r => ymd(r.t) === ymd(Date.now()));   // today's session is done once you've ridden
   const plan = data.hist.filter(p => p.planned && !(rodeToday && ymd(p.t) === ymd(Date.now())) && p.t >= new Date().setHours(0, 0, 0, 0) && p.t < at - 36e5 && ymd(p.t) !== ymd(at));
   $('#hero').innerHTML = `<h1>${esc(cfg.ride)}, ${when(at, { ...(cfg.ride.includes(day) ? {} : { weekday: 'long' }), day: 'numeric', month: 'short' })}</h1><div class="big word">${esc(fr) || 'No projection'}</div>
     <p>${fr ? 'Xert\'s projected freshness for ' + when(at, { hour: 'numeric', minute: '2-digit' }) + '. Riding more before then will change it.' : 'Xert didn\'t return a projection for this ride.'}</p>
-    <div class="stats">${stat(hrs < 48 ? f(hrs) + ' h' : f(hrs / 24, 1) + ' d', 'Until the ride')}${stat(esc(text(st.freshness)) || '–', 'Freshness now')}${stat(f(list[0]?.xss?.total), 'XSS in your last ' + esc(cfg.ride))}${stat(f(plan.length), 'Planned sessions before it')}</div>`;
-  const byPath = new Map(data.hist.map(p => [p.path, p])), rd = st.recovery_days || {}, info = data.info || {}, tx = load4(info.target_xss);
-  $('#main').innerHTML = `
-  ${recovery()}<section><h2>Recovered in time?</h2>${SYS.map(([k, n, c]) => { const d = num(rd[k]), ok = Date.now() + d * DAY <= at; return `<div class="sys"><span><i class="dot" style="background:${c}"></i>${n}, ${{ low: 'endurance', high: 'around threshold', peak: 'short hard efforts' }[k]}</span><span>${d === null ? 'Not known' : d <= 0 ? 'Recovered now' : ok ? '✓ Before the ride' : '✕ Not by the ride'}</span><span class="mute">${d > 0 ? 'Ready ' + when(Date.now() + d * DAY, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric' }) : ''}</span></div>`; }).join('')}<p class="mute">Anything you ride between now and then pushes these back.</p></section>
+    <div class="stats">${stat(hrs < 48 ? f(hrs) + ' h' : f(hrs / 24, 1) + ' d', 'Until the ride')}${stat(esc(text(st.freshness)) || '–', 'Freshness now')}${stat(f(plan.length), 'Planned sessions before it')}</div>`;
+  const rd = st.recovery_days || {}, info = data.info || {}, tx = load4(info.target_xss);
+  $('#main').innerHTML = `<section id="shoot"></section>${recovery()}<section><h2>Recovered in time?</h2>${SYS.map(([k, n, c]) => { const d = num(rd[k]), ok = Date.now() + d * DAY <= at; return `<div class="sys"><span><i class="dot" style="background:${c}"></i>${n}, ${{ low: 'endurance', high: 'around threshold', peak: 'short hard efforts' }[k]}</span><span>${d === null ? 'Not known' : d <= 0 ? 'Recovered now' : ok ? '✓ Before the ride' : '✕ Not by the ride'}</span><span class="mute">${d > 0 ? 'Ready ' + when(Date.now() + d * DAY, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric' }) : ''}</span></div>`; }).join('')}<p class="mute">Anything you ride between now and then pushes these back.</p></section>
   <section><h2>Before ${day}</h2>${tx ? `<p>Left in Xert's target today: <b>${f(tx.total)} XSS</b> (Low ${f(tx.low)}, High ${f(tx.high, 1)}, Peak ${f(tx.peak, 1)})</p>` : ''}${info.wotd?.name ? `<p>Suggested workout: <b>${esc(info.wotd.name)}</b></p>` : ''}
-    ${plan.length ? plan.map(p => `<div class="sys"><span>${esc(p.name || 'Planned session')}</span><span>${when(p.t, { weekday: 'short', day: 'numeric', month: 'short' })}</span></div>`).join('') : '<p class="mute">Nothing planned in Xert before the ride.</p>'}</section>
-  <section><h2>Your recent ${esc(cfg.ride)}s</h2>${list.length ? `<div id="c3" data-label="XSS for each group ride"></div>${KEY}
-    ${table(['Date', 'Time', 'XSS', 'High', 'Peak', 'XEP', 'Form'], list.map(r => [dm(r.t), hm(r.dur), f(r.xss?.total), f(r.xss?.high, 1), f(r.xss?.peak, 1), f(r.xep), f(byPath.get(r.path)?.form, 1)]), 'Compare them side by side')}${list.map(row).join('')}`
-    : `<p class="mute">No rides matched "${esc(cfg.ride)}" or a ${day} start near ${esc(cfg.time)}. Rides under 30 minutes and Zwift rides don't count. You can change those in Settings.</p>`}</section>`;
-  if (list.length) stacks($('#c3'), list.slice(0, 16).reverse().map(r => ({ label: dm(r.t), full: dmy(r.t), v: r.xss || {} })));
+    ${plan.length ? plan.map(p => `<div class="sys"><span>${esc(p.name || 'Planned session')}</span><span>${when(p.t, { weekday: 'short', day: 'numeric', month: 'short' })}</span></div>`).join('') : '<p class="mute">Nothing planned in Xert before the ride.</p>'}</section>`;
+  drawShoots(); readShoots();
 }
 const row = r => `<button class="ride" data-ride="${esc(r.path)}"><b>${esc(r.name)} ${r.bt ? '<span class="tag">Breakthrough</span>' : ''}</b><span class="n">${f(r.xss?.total)} XSS</span><span class="mute">${dmy(r.t)}</span><span class="mute r">${hm(r.dur)}</span></button>`;
 function ridesView() {
@@ -399,6 +479,7 @@ async function openRide(path) {
     const j = await api('v2/activity/' + encodeURIComponent(path), { include_session_data: 1 }); seen['v2/activity/{ride}'] = j; if (id !== opened || !d.open) return;
     const s = j.streams || {}, arr = k => Array.isArray(s[k]) && s[k].some(v => num(v) !== null) ? s[k] : null, pw = arr('power'), mpa = arr('mpa'), hr = arr('hr'), res = num(j.resolution ?? s.resolution) || 1;
     if (!pw && !hr) { box.innerHTML = '<p class="mute">Xert has no power or heart rate trace for this ride.</p>'; return; }
+    const an = analyse(s, res, demo ? DEMO_LOOP : store.get('loop'));
     const ref = pw || hr, tm = arr('time'), n = ref.length, step = Math.max(1, Math.ceil(n / 360)), p = pw?.map(v => num(v) || 0);
     const t0 = tm ? num(tm[0]) : 0, X = i => tm && num(tm[i]) !== null ? tm[i] - t0 : i * res;
     const red = (a, fn) => { const o = []; for (let i = 0; i < n; i += step) { const c = a.slice(i, i + step).map(num).filter(v => v !== null); if (c.length) o.push([X(i), fn(c)]); } return o; };
@@ -406,7 +487,7 @@ async function openRide(path) {
     const hv = hr?.map(num).filter(v => v > 0) || [], mv = mpa?.map(num).filter(v => v > 0) || [], top = a => a.reduce((x, y) => Math.max(x, y), 0);
     const B = m => f(p && best(p, Math.round(m * 60 / res)), 0, ' W');
     box.innerHTML = (p ? `<h2 style="margin-top:26px">Power and what you had left</h2><div id="c5" data-label="Power and maximal power available"></div><div class="key"><span><i style="background:var(--low)"></i>Power</span>${mpa ? '<span><i style="background:var(--alt)"></i>MPA, the most you could produce</span>' : ''}</div><p class="mute">Where the lines come close, you were near your limit.</p>
-      <div class="stats">${stat(B(1), 'Best 1 min')}${stat(B(5), 'Best 5 min')}${stat(B(20), 'Best 20 min')}${stat(B(50), 'Best 50 min')}${stat(f(mean(p), 0, ' W'), 'Average power')}${stat(f(top(p), 0, ' W'), 'Highest power')}${S.ftp ? stat(hm(p.filter(v => v > S.ftp).length * res), 'Time above threshold') : ''}${mv.length ? stat(f(mv.reduce((a, b) => Math.min(a, b)), 0, ' W'), 'Lowest MPA') : ''}</div>` : '')
+      <div class="stats">${stat(B(1), 'Best 1 min')}${stat(B(5), 'Best 5 min')}${stat(B(20), 'Best 20 min')}${stat(B(50), 'Best 50 min')}${stat(f(an.np50, 0, ' W'), 'Normalised, best 50 min')}${an.loop ? stat(clockOf(an.loop.secs), an.loop.full ? 'Full loop time' : 'Short cut time') : ''}${stat(f(mean(p), 0, ' W'), 'Average power')}${stat(f(top(p), 0, ' W'), 'Highest power')}${S.ftp ? stat(hm(p.filter(v => v > S.ftp).length * res), 'Time above threshold') : ''}${mv.length ? stat(f(mv.reduce((a, b) => Math.min(a, b)), 0, ' W'), 'Lowest MPA') : ''}</div>` : '')
       + (hv.length ? `<h2 style="margin-top:26px">Heart rate</h2><div id="c6" data-label="Heart rate"></div><div class="stats">${stat(f(mean(hv)), 'Average bpm')}${stat(f(top(hv)), 'Highest bpm')}</div>` : '');
     if (p) lines($('#c5'), { series: [{ name: 'Power', color: 'var(--low)', thin: 1, pts: red(p, mean) }, ...(mpa ? [{ name: 'MPA', color: 'var(--alt)', pts: red(mpa, min) }] : [])], unit: ' W', zero: true, xf: clock, xt: clock, H: 250 });
     if (hv.length) lines($('#c6'), { series: [{ name: 'Heart rate', color: 'var(--alt)', pts: red(hr, mean) }], unit: ' bpm', xf: clock, xt: clock, H: 190 });
@@ -437,7 +518,7 @@ function settings() {
   d.showModal();
   $('#sf').onsubmit = e => { e.preventDefault(); Object.assign(cfg, { goal: +$('#s-goal').value, ride: $('#s-ride').value.trim() || DEFAULTS.ride, day: +$('#s-day').value, time: $('#s-time').value, rampFrom: $('#s-ramp').value }); store.set('cfg', cfg); d.close(); if (nextRide() !== data?.rideAt || rampStart() !== data?.ramp?.start) load(); else render(); };
   if (!demo) $('#off').onclick = async () => {
-    const t = store.get('tok'); ['tok', 'cache', 'pkce'].forEach(store.del); d.close();
+    const t = store.get('tok'); ['tok', 'cache', 'pkce', 'shoot', 'loop'].forEach(store.del); shootFor = null; d.close();
     if (t) fetch(HOST + 'revoke', { method: 'POST', body: new URLSearchParams({ token: t.r || t.a, client_id: CLIENT_ID }) }).catch(() => {});
     seen = {}; data = null; demo = true; banner(); load();
   };
@@ -454,6 +535,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && !d
 
 // ---------- Sample data, in the shape Xert returns ----------
 let made = null;
+const onRing = (x, k = 1) => [.072 * k * Math.cos(x * 2 * Math.PI), .072 * k * Math.sin(x * 2 * Math.PI)], DEMO_LOOP = { start: onRing(.1), finish: onRing(.8), via: onRing(.45) };
 function make() {
   let s = 7; const R = () => (s = s * 16807 % 2147483647) / 2147483647, h = [], a = []; let tp = 262, tl = 62, rl = 62; const now = Date.now();
   for (let d = 364; d >= 0; d--) {
@@ -479,8 +561,8 @@ async function sample(path, q) {
   if (path.endsWith('recovery') && ts(q.at) < Date.now()) return { model: { training_load: L(m.tl - (Date.now() - ts(q.at)) / DAY * .3) } };
   if (path.endsWith('recovery')) return { freshness: 'Tired', model: { training_load: L(m.tl * .95), recovery_load: L(m.rl * .7) } };
   if (path === 'v2/activity') return { activities: m.a.filter(a => ts(a.start_date) >= ts(q.from) && ts(a.start_date) <= ts(q.to)), next_cursor: null };
-  const a = m.a.find(x => path.endsWith('/' + x.path)), n = Math.round(a.summary.duration), hard = a.summary.difficulty > 80, st = { time: [], power: [], mpa: [], hr: [] }; let w = 0, hr = 95;
-  for (let i = 0; i < n; i++) { const sur = hard && i > 1200 && i < n - 900 && i % 420 < 70, p = Math.max(0, m.tp * (sur ? 1.5 : hard ? .74 : .66) + 45 * Math.sin(i / 9) * Math.sin(i / 47)); w = Math.max(0, Math.min(15, w + (p - m.tp) / 1000 * (p > m.tp ? 1 : .35))); hr += ((p > m.tp ? 172 : 100 + p * .2) - hr) / 70; st.time.push(i); st.power.push(p); st.mpa.push(sig.pp - (sig.pp - m.tp) * (w / sig.hie) ** 2); st.hr.push(hr); }
+  const a = m.a.find(x => path.endsWith('/' + x.path)), n = Math.round(a.summary.duration), hard = a.summary.difficulty > 80, st = { time: [], power: [], mpa: [], hr: [], lat: [], lng: [] }, short = +a.path.slice(6) % 3 === 0; let w = 0, hr = 95;
+  for (let i = 0; i < n; i++) { const sur = hard && i > 1200 && i < n - 900 && i % 420 < 70, p = Math.max(0, m.tp * (sur ? 1.5 : hard ? .74 : .66) + 45 * Math.sin(i / 9) * Math.sin(i / 47)); w = Math.max(0, Math.min(15, w + (p - m.tp) / 1000 * (p > m.tp ? 1 : .35))); hr += ((p > m.tp ? 172 : 100 + p * .2) - hr) / 70; if (hard) { const x = i / n, g = onRing(x, short && x > .4 && x < .5 ? .97 : 1); st.lat.push(g[0]); st.lng.push(g[1]); } st.time.push(i); st.power.push(p); st.mpa.push(sig.pp - (sig.pp - m.tp) * (w / sig.hie) ** 2); st.hr.push(hr); }
   return { ...a, resolution: 1, streams: st };
 }
 

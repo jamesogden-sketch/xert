@@ -77,7 +77,7 @@ dialog{border:0;padding:16px;width:100%;max-width:880px;max-height:94dvh;margin:
 // ---------- Settings you may want to change ----------
 const CLIENT_ID = 'xa_34fc5456d534026657d19703e006a3ef';
 const SCOPE = 'training:read activities:read';           // read-only
-const DEFAULTS = { goal: 320, ride: 'War Ride', day: 6, time: '07:00', rampFrom: '2026-12-12' };
+const DEFAULTS = { goal: 320, ride: 'Saturday Shoot Out', day: 6, time: '07:00', rampFrom: '2026-12-12' };
 // -----------------------------------------------------
 const HOST = 'https://www.xertonline.com/oauth/';
 const $ = s => document.querySelector(s);
@@ -89,6 +89,7 @@ const store = {
   del(k) { delete mem[k]; try { localStorage.removeItem('xp.' + k); } catch {} }
 };
 const cfg = { ...DEFAULTS, ...store.get('cfg', {}) };
+if (cfg.ride === 'War Ride') cfg.ride = DEFAULTS.ride;   // the ride's earlier label
 const REDIRECT = location.origin + location.pathname.replace(/index\.html$/, '');
 const local = ['localhost', '127.0.0.1'].includes(location.hostname);
 const canConnect = window.top === window.self && !!crypto.subtle && (location.protocol === 'https:' || local) && !/claude/.test(location.hostname);
@@ -350,7 +351,7 @@ function group() {
   const fr = text(rec?.freshness), list = data.rides.filter(isGroup);
   const rodeToday = data.rides.some(r => ymd(r.t) === ymd(Date.now()));   // today's session is done once you've ridden
   const plan = data.hist.filter(p => p.planned && !(rodeToday && ymd(p.t) === ymd(Date.now())) && p.t >= new Date().setHours(0, 0, 0, 0) && p.t < at - 36e5 && ymd(p.t) !== ymd(at));
-  $('#hero').innerHTML = `<h1>${esc(cfg.ride)}, ${when(at, { weekday: 'long', day: 'numeric', month: 'short' })}</h1><div class="big word">${esc(fr) || 'No projection'}</div>
+  $('#hero').innerHTML = `<h1>${esc(cfg.ride)}, ${when(at, { ...(cfg.ride.includes(day) ? {} : { weekday: 'long' }), day: 'numeric', month: 'short' })}</h1><div class="big word">${esc(fr) || 'No projection'}</div>
     <p>${fr ? 'Xert\'s projected freshness for ' + when(at, { hour: 'numeric', minute: '2-digit' }) + '. Riding more before then will change it.' : 'Xert didn\'t return a projection for this ride.'}</p>
     <div class="stats">${stat(hrs < 48 ? f(hrs) + ' h' : f(hrs / 24, 1) + ' d', 'Until the ride')}${stat(esc(text(st.freshness)) || '–', 'Freshness now')}${stat(f(list[0]?.xss?.total), 'XSS in your last ' + esc(cfg.ride))}${stat(f(plan.length), 'Planned sessions before it')}</div>`;
   const byPath = new Map(data.hist.map(p => [p.path, p])), rd = st.recovery_days || {}, info = data.info || {}, tx = load4(info.target_xss);
@@ -461,7 +462,7 @@ function make() {
       const long = wd === 0 && R() > .5, dur = sat ? 5400 + R() * 900 : long ? 9000 + R() * 2400 : 3300 + R() * 1500; t.setHours(sat ? 7 : 6, 5, 0, 0); if (+t > now) continue;
       hi = sat ? 9 + R() * 5 : R() * 5; pk = sat ? 2 + R() * 2 : R(); x = dur / 3600 * (sat ? 82 : 62) + hi + pk;
       const bt = sat && R() > .8; tp += (d > 90 && d < 150 ? -.55 : .22) + (bt ? 3 : 0); tp = Math.min(tp, 291);
-      const sig = { ltp: tp * .79, ftp: tp, hie: 21 + tp / 60, pp: 1020 + tp / 2 }, name = sat ? 'War Ride' : long ? 'Sunday endurance' : ['Zwift race', 'Trainer session', 'Morning spin'][Math.floor(R() * 3)], path = 'sample' + d;
+      const sig = { ltp: tp * .79, ftp: tp, hie: 21 + tp / 60, pp: 1020 + tp / 2 }, name = sat ? 'Saturday Shoot Out' : long ? 'Sunday endurance' : ['Zwift race', 'Trainer session', 'Morning spin'][Math.floor(R() * 3)], path = 'sample' + d;
       h.push({ date: t.toISOString(), path, name, activity_type: 'Cycling', planned: false, breakthrough: bt, signature: sig, training_load: { total: tl, low: tl * .94, high: tl * .05, peak: tl * .01 }, recovery_load: { total: rl, low: rl * .94, high: rl * .05, peak: rl * .01 }, form: tl - rl });
       a.push({ path, name, description: '', activity_type: 'Cycling', start_date: t.toISOString(), distance: dur / 3600 * 33, total_elevation_gain: dur / 30, summary: { duration: dur, xss: { total: x, low: x - hi - pk, high: hi, peak: pk }, xep: tp * (sat ? .88 : .7), focus: sat ? 'Breakaway Specialist' : 'Endurance', difficulty: sat ? 84 : 58, sig, breakthrough: bt } });
     }

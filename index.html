@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Xert progress</title>
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#1b3bd1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data:; connect-src https://www.xertonline.com; base-uri 'none'; form-action 'none'">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231b3bd1'/%3E%3Cpath d='M10 46 L24 32 L34 39 L54 16' fill='none' stroke='%23ffe14d' stroke-width='7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#fff;--ink:#14161c;--mute:#5c616d;--line:#e4e6eb;--soft:#f1f3f8;--field:#1b3bd1;--on:#fff;--hi:#ffe14d;--link:#1b3bd1;--low:#257de0;--high:#f2a600;--peak:#ec4647;--alt:#f47230}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#191919;--ink:#efefef;--mute:#a6a8ae;--line:#34363c;--soft:#25272c;--field:#1a2f9c;--link:#9db4ff;--low:#338ced;--high:#d28e05;--peak:#dc3c4d;--alt:#e76624}}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;padding-bottom:76px;overflow-x:clip}
+h1,h2,.big{font-family:"Barlow Condensed","Arial Narrow",sans-serif;font-weight:700;line-height:1.05;margin:0}
+h2{font-size:26px}p{margin:6px 0}button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;min-height:44px;border:0;border-radius:8px;background:var(--soft);padding:0 14px}
+:focus-visible{outline:3px solid var(--alt);outline-offset:2px}
+.wrap{max-width:880px;margin:auto;padding:0 16px}.mute{color:var(--mute);font-size:14px}
+[hidden]{display:none!important}
+.field{background:var(--field);color:var(--on);padding:12px 0 22px}
+.top{display:flex;align-items:center;gap:8px;justify-content:space-between}
+.top button{background:#ffffff24;color:var(--on)}.top p{font-size:14px;margin:0;flex:1}
+.big{font-size:84px;font-variant-numeric:tabular-nums}.big small{font-size:32px}.big.word{font-size:58px}
+.field h1{font-size:30px;margin-top:14px}
+.bar{height:14px;border-radius:7px;background:#ffffff33;margin:12px 0 6px;overflow:hidden}.bar i{display:block;height:100%;background:var(--hi)}
+.ends{display:flex;justify-content:space-between;gap:12px;font-size:14px}
+section{padding:24px 0;border-bottom:1px solid var(--line)}
+.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 18px;margin:14px 0 0}
+@media(min-width:620px){.stats{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.stats div{display:flex;flex-direction:column}.stats b{font:700 32px/1.1 "Barlow Condensed","Arial Narrow",sans-serif}
+.stats span{font-size:14px;color:var(--mute)}.field .stats span{color:#dfe5ff}
+.pick{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}.pick button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.chart{position:relative;margin-top:6px;touch-action:pan-y}.chart svg{display:block;width:100%;overflow:visible}
+.chart text{fill:var(--mute);font-size:13px;font-family:Barlow,system-ui,sans-serif}
+.tip{position:absolute;top:0;pointer-events:none;background:var(--ink);color:var(--bg);border-radius:6px;padding:6px 9px;font-size:13px;line-height:1.35;white-space:nowrap;z-index:2}
+.key{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:14px;margin-top:8px}.key i,.dot{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:6px}
+details{margin-top:10px}summary{min-height:44px;display:flex;align-items:center;color:var(--link);font-weight:500;cursor:pointer}
+.scroll{overflow:auto;max-height:340px}table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{text-align:right;padding:8px 6px;border-bottom:1px solid var(--line);white-space:nowrap}th:first-child,td:first-child{text-align:left}th{color:var(--mute);font-weight:500}
+.ride{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;width:100%;text-align:left;background:none;border-radius:0;border-bottom:1px solid var(--line);padding:12px 0}
+.ride b{overflow-wrap:anywhere;font-weight:600}.ride .n{font:700 24px/1.1 "Barlow Condensed","Arial Narrow",sans-serif;text-align:right}
+.ride .mute{grid-column:1}.ride .mute.r{grid-column:2;text-align:right}
+.tag{display:inline-block;background:var(--hi);color:#14161c;border-radius:4px;padding:0 6px;font-size:13px;font-weight:600}
+.rec{display:grid;grid-template-columns:1.35fr 1fr 1fr;gap:8px;margin:14px 0 8px}.rec div{background:var(--soft);border-radius:8px;padding:12px 6px;text-align:center;border-bottom:5px solid}.rec b{display:block;white-space:nowrap;font:700 24px/1.1 "Barlow Condensed","Arial Narrow",sans-serif}.rec span{font-size:15px}
+.ramp{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+.sys{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;padding:12px 0;border-bottom:1px solid var(--line)}.sys span:nth-child(2){font-weight:600;text-align:right}
+input,select{width:100%;min-height:44px;border:1px solid var(--mute);border-radius:8px;background:var(--bg);padding:0 12px}label{display:block;margin:12px 0;font-size:14px}
+.cta{background:var(--hi);color:#14161c;font-weight:600;width:100%;margin-top:12px}
+.note{background:var(--hi);color:#14161c;padding:12px 0}.note .wrap>p:first-child{font-weight:600}.note code{display:block;background:#fff9;border-radius:6px;padding:8px 10px;overflow-wrap:anywhere;font-size:14px;margin:8px 0}
+.note button{background:#14161c;color:#fff;margin:4px 6px 0 0}
+.err{background:#a3201f;color:#fff;padding:10px 0;font-size:14px}
+nav{position:fixed;inset:auto 0 0;background:var(--bg);border-top:1px solid var(--line);display:flex;justify-content:center;padding-bottom:env(safe-area-inset-bottom);z-index:5}
+nav button{flex:1;max-width:220px;min-height:60px;background:none;border-radius:0;font-weight:600;color:var(--mute);border-top:4px solid transparent}nav button[aria-selected=true]{color:var(--ink);border-color:var(--link)}
+dialog{border:0;padding:16px;width:100%;max-width:880px;max-height:94dvh;margin:auto auto 0;border-radius:16px 16px 0 0;background:var(--bg);color:var(--ink)}dialog::backdrop{background:#0009}
+.dh{display:flex;gap:12px;justify-content:space-between;align-items:flex-start}.dh h2{overflow-wrap:anywhere;padding-top:8px}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="note" class="note" hidden></div>
+<div id="err" class="err" role="alert" hidden></div>
+<header class="field"><div class="wrap">
+  <div class="top"><p id="sync" role="status">Loading</p><button id="refresh">Refresh</button><button id="setbtn">Settings</button></div>
+  <div id="hero"></div>
+</div></header>
+<main class="wrap" id="main"></main>
+<nav role="tablist" aria-label="Views">
+  <button role="tab" data-tab="fitness">Fitness</button><button role="tab" data-tab="group" id="grouptab">Saturday</button><button role="tab" data-tab="rides">Rides</button>
+</nav>
+<dialog id="ridedlg"></dialog>
+<dialog id="setdlg"></dialog>
+<script>
+{
+// ---------- Settings you may want to change ----------
+const CLIENT_ID = 'xa_34fc5456d534026657d19703e006a3ef';
+const SCOPE = 'training:read activities:read';           // read-only
+const DEFAULTS = { goal: 320, ride: 'War Ride', day: 6, time: '07:00', rampFrom: '2026-12-12' };
+// -----------------------------------------------------
+const HOST = 'https://www.xertonline.com/oauth/';
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const mem = {};
+const store = {
+  get(k, d = null) { try { const v = localStorage.getItem('xp.' + k); return v == null ? (mem[k] ?? d) : JSON.parse(v); } catch { return mem[k] ?? d; } },
+  set(k, v) { mem[k] = v; try { localStorage.setItem('xp.' + k, JSON.stringify(v)); } catch {} },
+  del(k) { delete mem[k]; try { localStorage.removeItem('xp.' + k); } catch {} }
+};
+const cfg = { ...DEFAULTS, ...store.get('cfg', {}) };
+const REDIRECT = location.origin + location.pathname.replace(/index\.html$/, '');
+const local = ['localhost', '127.0.0.1'].includes(location.hostname);
+const canConnect = window.top === window.self && !!crypto.subtle && (location.protocol === 'https:' || local) && !/claude/.test(location.hostname);
+const DAY = 864e5, DAYS = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+const num = v => v === null || v === undefined || v === '' || !isFinite(v) ? null : +v;
+const f = (v, d = 0, u = '') => num(v) === null ? '–' : (+v).toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d }) + u;
+const sign = (v, d = 0, u = '') => num(v) === null ? '–' : (v > 0 ? '+' : v < 0 ? '−' : '') + f(Math.abs(v), d, u);
+const when = (t, o) => new Date(t).toLocaleString(undefined, o);
+const dm = t => when(t, { day: 'numeric', month: 'short' });
+const dmy = t => when(t, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+const hm = s => { if (num(s) === null) return '–'; const m = Math.round(s / 60); return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + String(m % 60).padStart(2, '0'); };
+const iso = t => new Date(t).toISOString().slice(0, 19) + 'Z';
+const ymd = t => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const ts = s => s == null ? NaN : typeof s === 'number' ? (s < 1e11 ? s * 1000 : s) : +new Date(/^\d{4}-\d\d-\d\d$/.test(s) ? s + 'T00:00' : s);
+const text = v => v == null ? '' : typeof v === 'object' ? text(v.name ?? v.label ?? '') : typeof v === 'number' ? f(v, 1) : String(v);
+const fail = m => { $('#err').hidden = !m; $('#err').innerHTML = m ? `<div class="wrap">${esc(m)}</div>` : ''; };
+
+// ---------- Sign-in (OAuth with PKCE, no secret) ----------
+const b64 = a => btoa(String.fromCharCode(...a)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const rand = n => b64(crypto.getRandomValues(new Uint8Array(n)));
+async function connect() {
+  const verifier = rand(48), state = rand(24);
+  store.set('pkce', { verifier, state, at: Date.now() });
+  const challenge = b64(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))));
+  location.href = HOST + 'authorize?' + new URLSearchParams({ response_type: 'code', client_id: CLIENT_ID, redirect_uri: REDIRECT, state, scope: SCOPE, code_challenge: challenge, code_challenge_method: 'S256' });
+}
+async function tokenCall(body) {
+  const r = await fetch(HOST + 'token', { method: 'POST', body: new URLSearchParams({ client_id: CLIENT_ID, ...body }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.access_token) throw Object.assign(Error(j.message || j.error_description || j.error || 'Sign-in failed (' + r.status + ')'), { status: r.status });
+  store.set('tok', { a: j.access_token, r: j.refresh_token || body.refresh_token, x: Date.now() + (j.expires_in || 3600) * 1000 });
+}
+async function finishSignIn() {
+  const q = new URLSearchParams(location.search);
+  if (!q.has('code') && !q.has('error')) return;
+  const p = store.get('pkce'); store.del('pkce');
+  history.replaceState(null, '', location.pathname);
+  if (q.has('error')) throw Error('Xert didn\'t connect: ' + (q.get('error_description') || q.get('error')));
+  if (!p || p.state !== q.get('state')) throw Error('That sign-in didn\'t match this browser. Please press Connect again.');
+  await tokenCall({ grant_type: 'authorization_code', code: q.get('code'), redirect_uri: REDIRECT, code_verifier: p.verifier });
+}
+// Refresh tokens are single use, so only one refresh may run at a time, across tabs too.
+let refreshing = null;
+function token(bad) {
+  const t = store.get('tok');
+  if (!t) return Promise.reject(Object.assign(Error('Not connected'), { status: 401 }));
+  if (t.a !== bad && t.x > Date.now() + 60e3) return Promise.resolve(t.a);
+  const go = async () => {
+    const n = store.get('tok');
+    if (!n) throw Object.assign(Error('Not connected'), { status: 401 });
+    if (n.a === bad || n.x <= Date.now() + 60e3) await tokenCall({ grant_type: 'refresh_token', refresh_token: n.r });
+    return store.get('tok').a;
+  };
+  return refreshing ??= (navigator.locks ? navigator.locks.request('xp-refresh', go) : go()).catch(e => {
+    if (e.status === 400 || e.status === 401) { store.del('tok'); e.signedOut = true; }
+    throw e;
+  }).finally(() => refreshing = null);
+}
+async function api(path, params = {}, tries = 0, bad) {
+  if (demo) return sample(path, params);
+  const qs = new URLSearchParams(params).toString();
+  const a = await token(bad);
+  const r = await fetch(HOST + path + (qs ? '?' + qs : ''), { headers: { Authorization: 'Bearer ' + a } });
+  if (r.status === 401 && tries < 1) return api(path, params, tries + 1, a);
+  if (r.status === 429 && tries < 2) {
+    const w = +r.headers.get('Retry-After') || 10;
+    if (w <= 30) { await new Promise(s => setTimeout(s, w * 1000)); return api(path, params, tries + 1); }
+  }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(Error(j.message || j.error || 'Xert returned ' + r.status), { status: r.status });
+  return j;
+}
+
+// ---------- Loading ----------
+let demo = true, data = null, seen = {}, busy = false;
+const listIn = j => Array.isArray(j) ? j : Object.values(j || {}).find(Array.isArray) || [];
+const sigOf = s => s ? { ltp: num(s.ltp), ftp: num(s.ftp), hie: num(s.hie) > 1000 ? s.hie / 1000 : num(s.hie), pp: num(s.pp) } : null;
+const load4 = o => o && typeof o === 'object' ? { total: num(o.total), low: num(o.low), high: num(o.high), peak: num(o.peak) } : null;
+const ride = a => { const s = a.summary || {}; return { path: a.path, name: a.name || 'Untitled ride', desc: a.description || '', type: a.activity_type || '', t: ts(a.start_date), dist: num(a.distance ?? s.distance), climb: num(a.total_elevation_gain), dur: num(s.duration), xss: load4(s.xss), xep: num(s.xep), focus: text(s.focus), diff: num(s.difficulty), sig: sigOf(s.sig), bt: !!s.breakthrough }; };
+const point = p => ({ t: ts(p.date), path: p.path, name: p.name || '', type: p.activity_type || '', planned: !!p.planned, bt: !!p.breakthrough, sig: sigOf(p.signature), tl: load4(p.training_load), rl: load4(p.recovery_load), form: num(p.form) });
+function nextRide() {
+  const [h, m] = cfg.time.split(':').map(Number), d = new Date(); d.setHours(h, m, 0, 0);
+  while (d.getDay() !== +cfg.day || d <= Date.now()) d.setDate(d.getDate() + 1);
+  return +d;
+}
+async function rides(k) {            // k-th block of 28 days back from now
+  let out = [], cursor; const now = data?.at || Date.now();
+  for (let i = 0; i < 5; i++) {
+    const j = await api('v2/activity', { from: iso(now - 28 * DAY * (k + 1)), to: iso(now - 28 * DAY * k), include_details: 1, limit: 200, ...(cursor ? { cursor } : {}) });
+    seen['v2/activity'] = j; out.push(...(j.activities || listIn(j))); cursor = j.next_cursor; if (!cursor) break;
+  }
+  return out.map(ride).filter(r => r.t);
+}
+const merge = (...l) => [...new Map(l.flat().map(r => [r.path, r])).values()].sort((a, b) => b.t - a.t);
+async function getRecovery(at) {
+  try { return await api('v2/training/recovery', { at: iso(at) }); }
+  catch (e) { if (e.status !== 404) throw e; return api('training/recovery', { at: iso(at) }); }
+}
+// Training load (XSS a day) as Xert had it at a past moment.
+async function loadAt(t) { return load4((await getRecovery(t))?.model?.training_load); }
+const rampStart = () => ts(cfg.rampFrom);
+async function getHistory() {
+  const from = ymd(Date.now() - 370 * DAY);
+  try { return await api('v2/fitness/history', { from, to: ymd(Date.now() + 14 * DAY), kind: 'all' }); }
+  catch (e) { if (e.status !== 422) throw e; return api('v2/fitness/history', { from, to: ymd(Date.now()) }); }
+}
+async function load() {
+  if (busy) return; busy = true; fail(''); $('#sync').textContent = 'Updating'; $('#refresh').disabled = true;
+  const at = nextRide(), old = data && data.demo === demo ? data : null;
+  const t28 = Date.now() - 28 * DAY, tS = rampStart(), past = Promise.allSettled([tS < Date.now() && tS > Date.now() - 364 * DAY ? loadAt(tS) : null, loadAt(t28)]);
+  const names = ['profile', 'today\'s targets', 'training status', 'fitness history', 'ride projection', 'rides'];
+  const res = await Promise.allSettled([api('v2/user'), api('v2/training_info'), api('v2/training/status'), getHistory(), getRecovery(at), Promise.all([rides(0), rides(1), rides(2)])]);
+  const [pS, p28] = (await past).map(x => x.value || null);
+  const v = i => res[i].status === 'fulfilled' ? res[i].value : null;
+  ['v2/user', 'v2/training_info', 'v2/training/status', 'v2/fitness/history', 'training/recovery'].forEach((n, i) => { if (v(i)) seen[n] = v(i); });
+  const lost = res.find(r => r.reason?.signedOut || r.reason?.status === 401);
+  busy = false; $('#refresh').disabled = false;
+  if (lost) { store.del('tok'); store.del('cache'); data = null; demo = true; await load(); banner(); fail('Xert signed this app out. Press Connect to sign in again.'); return; }
+  const bad = res.map((r, i) => r.status === 'rejected' ? names[i] + ' (' + r.reason.message + ')' : '').filter(Boolean);
+  if (bad.length === res.length && old) { fail('Couldn\'t reach Xert, so this is your last saved data.'); render(); return; }
+  data = {
+    demo, at: bad.length === res.length ? 0 : Date.now(), blocks: 3, rideAt: at,
+    user: v(0) || old?.user || null, info: v(1) || old?.info || null, status: v(2) || old?.status || null,
+    hist: v(3) ? listIn(v(3)).map(point).filter(p => p.t).sort((a, b) => a.t - b.t) : old?.hist || [],
+    ramp: { start: tS, s: pS, t28, m: p28 },
+    rec: v(4) || (old?.rideAt === at ? old.rec : null), rides: v(5) ? merge(...v(5)) : old?.rides || []
+  };
+  if (!demo) store.set('cache', data);
+  if (bad.length) fail('Xert didn\'t return: ' + bad.join('; ') + '.');
+  render();
+}
+
+// ---------- Charts ----------
+function ticks(lo, hi, n = 4) {
+  const raw = (hi - lo) / n || 1, p = 10 ** Math.floor(Math.log10(raw)), s = [1, 2, 2.5, 5, 10].map(x => x * p).find(x => x >= raw), out = [];
+  for (let v = Math.ceil(lo / s) * s; v <= hi + s / 1e6; v += s) out.push(+v.toFixed(6)); return out;
+}
+const rounds = [];
+function chart(host, draw, hit) {
+  host.classList.add('chart'); host.innerHTML = '<svg role="img"></svg><div class="tip" hidden></div>';
+  const svg = host.firstChild, tip = host.lastChild;
+  svg.setAttribute('aria-label', host.dataset.label || 'Chart');
+  const paint = () => { const w = svg.clientWidth; if (w) { svg.innerHTML = draw(w, svg); tip.hidden = true; } };
+  const ro = new ResizeObserver(paint); ro.observe(svg); rounds.push(ro); paint();
+  const show = e => {
+    const r = svg.getBoundingClientRect(), h = hit(e.clientX - r.left, r.width); if (!h) return;
+    svg.querySelector('.x')?.remove();
+    svg.insertAdjacentHTML('beforeend', `<line class="x" x1="${h.x}" x2="${h.x}" y1="${h.y1}" y2="${h.y2}" stroke="var(--mute)"/>`);
+    tip.innerHTML = h.html; tip.hidden = false;
+    tip.style.left = Math.max(0, Math.min(r.width - tip.offsetWidth, h.x - tip.offsetWidth / 2)) + 'px';
+  };
+  const hide = () => { tip.hidden = true; svg.querySelector('.x')?.remove(); };
+  host.onpointermove = show; host.onpointerdown = show; host.onpointerleave = e => e.pointerType === 'mouse' && hide();
+}
+// series: [{name,color,pts:[[x,y],...]}], all in one unit
+function lines(host, { series, unit = '', dec = 0, goal, dots = [], xf = dm, xt = dmy, zero = false, H = 220 }) {
+  const all = series.flatMap(s => s.pts); if (all.length < 2) { host.innerHTML = '<p class="mute">Not enough data for a chart yet.</p>'; return; }
+  let x0 = Infinity, x1 = -Infinity, lo = Infinity, hi = -Infinity;
+  for (const [x, y] of all) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); lo = Math.min(lo, y); hi = Math.max(hi, y); }
+  if (goal) { lo = Math.min(lo, goal); hi = Math.max(hi, goal); } if (zero) lo = Math.min(0, lo);
+  const pad = (hi - lo) * .1 || 1; if (!zero || lo < 0) lo -= pad; hi += pad;
+  const L = 44, R = 10, T = 54, B = 24, X = (x, w) => L + (x - x0) / (x1 - x0 || 1) * (w - L - R), Y = y => T + (hi - y) / (hi - lo) * (H - T - B);
+  chart(host, (w, svg) => {
+    svg.setAttribute('height', H); let o = '';
+    const tk = ticks(lo, hi), td = tk.some(t => t % 1) ? 1 : 0;
+    for (const t of tk) o += `<line x1="${L}" x2="${w - R}" y1="${Y(t)}" y2="${Y(t)}" stroke="var(--line)"/><text x="${L - 7}" y="${Y(t) + 4}" text-anchor="end">${f(t, td)}</text>`;
+    for (let i = 0; i < 4; i++) { const x = x0 + (x1 - x0) * i / 3; o += `<text x="${X(x, w)}" y="${H - 4}" text-anchor="${['start', 'middle', 'middle', 'end'][i]}">${esc(xf(x))}</text>`; }
+    if (goal) o += `<line x1="${L}" x2="${w - R}" y1="${Y(goal)}" y2="${Y(goal)}" stroke="var(--mute)" stroke-width="1.5" stroke-dasharray="6 4"/><text x="${w - R}" y="${Y(goal) - 6}" text-anchor="end">Goal ${f(goal)}${unit}</text>`;
+    for (const s of series) if (s.pts.length) o += `<path d="M${s.pts.map(p => X(p[0], w).toFixed(1) + ' ' + Y(p[1]).toFixed(1)).join('L')}" fill="none" stroke="${s.color}" stroke-width="${s.thin ? 1 : 2}" stroke-linejoin="round" stroke-linecap="round"/>`;
+    for (const d of dots) o += `<circle cx="${X(d[0], w)}" cy="${Y(d[1])}" r="5" fill="var(--alt)" stroke="var(--bg)" stroke-width="2"/>`;
+    return o;
+  }, (px, w) => {
+    const x = x0 + (px - L) / (w - L - R) * (x1 - x0), near = s => s.pts.reduce((a, b) => Math.abs(b[0] - x) < Math.abs(a[0] - x) ? b : a);
+    const at = near(series.find(s => s.pts.length))[0];
+    return { x: X(at, w), y1: T, y2: H - B, html: esc(xt(at)) + series.filter(s => s.pts.length).map(s => `<br>${esc(s.name)} <b>${f(near(s)[1], dec)}${unit}</b>`).join('') + (dots.some(d => d[0] === at) ? '<br>Breakthrough' : '') };
+  });
+}
+const SYS = [['low', 'Low', 'var(--low)'], ['high', 'High', 'var(--high)'], ['peak', 'Peak', 'var(--peak)']];
+const KEY = `<div class="key">${SYS.map(s => `<span><i style="background:${s[2]}"></i>${s[1]}</span>`).join('')}</div>`;
+function stacks(host, rows) {
+  const tot = r => SYS.reduce((a, s) => a + (r.v[s[0]] || 0), 0), max = Math.max(...rows.map(tot), 1) * 1.05, H = 230, L = 40, T = 62, B = 24;
+  const Y = v => T + (max - v) / max * (H - T - B);
+  chart(host, (w, svg) => {
+    svg.setAttribute('height', H); const bw = (w - L) / rows.length, W = Math.min(24, bw * .7); let o = '';
+    for (const t of ticks(0, max)) o += `<line x1="${L}" x2="${w}" y1="${Y(t)}" y2="${Y(t)}" stroke="var(--line)"/><text x="${L - 7}" y="${Y(t) + 4}" text-anchor="end">${f(t)}</text>`;
+    const every = Math.ceil(54 / bw);
+    rows.forEach((r, i) => {
+      const cx = L + bw * (i + .5); let base = 0;
+      SYS.forEach(s => { const v = r.v[s[0]] || 0, y = Y(base + v), h = Y(base) - y; base += v; if (h > .5) o += `<rect x="${cx - W / 2}" y="${y}" width="${W}" height="${Math.max(1, h - (h > 4 ? 2 : 0))}" rx="${h > 6 ? 2 : 0}" fill="${s[2]}"/>`; });
+      if ((rows.length - 1 - i) % every === 0) o += `<text x="${Math.min(cx, w - 20)}" y="${H - 4}" text-anchor="middle">${esc(r.label)}</text>`;
+    });
+    return o;
+  }, (px, w) => {
+    const bw = (w - L) / rows.length, i = Math.max(0, Math.min(rows.length - 1, Math.floor((px - L) / bw))), r = rows[i];
+    return { x: L + bw * (i + .5), y1: T, y2: H - B, html: `${esc(r.full)}<br><b>${f(tot(r))} XSS</b><br>${SYS.map(s => s[1] + ' ' + f(r.v[s[0]] || 0, s[0] === 'low' ? 0 : 1)).join(' · ')}` };
+  });
+}
+const table = (head, rows, name = 'Show as a table') => `<details><summary>${name}</summary><div class="scroll"><table><thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details>`;
+const stat = (v, l, s = '') => `<div><b>${v}</b><span>${l}</span>${s ? `<span>${s}</span>` : ''}</div>`;
+const picks = (id, opts, cur) => `<div class="pick" data-pick="${id}">${opts.map(([k, l]) => `<button data-v="${k}" aria-pressed="${k == cur}">${l}</button>`).join('')}</div>`;
+
+// ---------- Views ----------
+const ui = { tab: store.get('tab', 'fitness'), metric: 'ftp', range: 365, filter: 'all', q: '' };
+const MET = { ftp: ['Threshold Power', ' W', 0], ltp: ['Lower Threshold', ' W', 0], hie: ['High Intensity Energy', ' kJ', 1], pp: ['Peak Power', ' W', 0] };
+const done = () => data.hist.filter(p => !p.planned && p.t <= Date.now() + DAY);
+const sigPts = () => done().filter(p => p.sig?.ftp);
+const before = (pts, days) => pts.filter(p => p.t <= Date.now() - days * DAY).pop();
+function nowSig() { const p = sigPts(); return sigOf(data.user?.signature) || sigOf(data.info?.signature) || p[p.length - 1]?.sig || {}; }
+
+const left = d => d === null ? '–' : d <= 0 ? 'Recovered' : d < 2 ? (h => h + (h === 1 ? ' hour' : ' hours'))(Math.max(1, Math.round(d * 24))) : Math.round(d) + ' days';
+function recovery() {
+  const st = data.status || {}, rd = st.recovery_days || {}, fr = text(st.freshness ?? data.user?.freshness);
+  return `<section><h2>Remaining recovery</h2><div class="rec">${SYS.map(([k, n, c]) => `<div style="border-color:${c}"><b>${left(num(rd[k]))}</b><span>${n}</span></div>`).join('')}</div>${fr ? `<p>Training status is <b>${esc(fr)}</b>.${/very tired/i.test(fr) ? ' Rest recommended.' : ''}</p>` : ''}</section>`;
+}
+// If Xert gives no load for that moment, estimate it between the rides either side.
+function histLoad(t) {
+  const l = done().filter(p => p.tl?.total != null), a = l.filter(p => p.t <= t).pop(), b = l.find(p => p.t > t); if (!a || !b) return null;
+  const k = (t - a.t) / (b.t - a.t), o = {}; for (const x of ['total', 'low', 'high', 'peak']) o[x] = a.tl[x] == null || b.tl[x] == null ? null : a.tl[x] + (b.tl[x] - a.tl[x]) * k; return o;
+}
+function rampBox() {
+  const now = load4(data.status?.training_load), R = data.ramp || {}, one = (title, t, l) => {
+    const a = l || (t ? histLoad(t) : null), w = ((data.at || Date.now()) - t) / (7 * DAY), ok = now && a && a.total !== null && now.total !== null && w > 0, per = k => ok && now[k] !== null && a[k] !== null ? (now[k] - a[k]) / w : null;
+    return { title, t, a, w, ok, per };
+  }, L = [one('Since ' + dm(rampStart()), rampStart(), R.start === rampStart() ? R.s : null), one('Last 4 weeks', R.t28 || Date.now() - 28 * DAY, R.m)];
+  return `<section><h2>Ramp rate</h2><div class="stats ramp">${L.map(x => stat(sign(x.per('total'), 1), x.title + ', a week', x.ok ? `${f(x.a.total, 1)} to ${f(now.total, 1)} over ${f(x.w, 1)} weeks` : 'Not enough data')).join('')}</div>
+    <div class="scroll" style="margin-top:12px"><table><thead><tr><th>XSS/day, a week</th><th>Low</th><th>High</th><th>Peak</th></tr></thead><tbody>${L.map(x => `<tr><td>${esc(x.title)}</td>${SYS.map(s => `<td>${sign(x.per(s[0]), 2)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+    <p class="mute">How much your daily training load has changed per week, on average.</p></section>`;
+}
+function fitness() {
+  const s = nowSig(), pts = sigPts(), kg = num(data.user?.weight), m28 = before(pts, 28), d28 = m28 && s.ftp ? s.ftp - m28.sig.ftp : null;
+  const low = Math.min(...pts.map(p => p.sig.ftp), s.ftp || Infinity), best = Math.max(...pts.map(p => p.sig.ftp), s.ftp || 0), gap = s.ftp ? cfg.goal - s.ftp : null;
+  const pct = s.ftp && cfg.goal > low ? Math.max(2, Math.min(100, (s.ftp - low) / (cfg.goal - low) * 100)) : gap <= 0 ? 100 : 0;
+  $('#hero').innerHTML = `<h1>Threshold Power</h1><div class="big">${f(s.ftp)}<small> W</small></div>
+    <p>${gap === null ? 'Xert has no threshold for you yet.' : gap > 0 ? f(gap) + ' W to your ' + f(cfg.goal) + ' W goal' : 'You\'re at or above your ' + f(cfg.goal) + ' W goal'}${d28 === null ? '' : ', ' + sign(d28) + ' W in 28 days'}</p>
+    <div class="bar"><i style="width:${pct}%"></i></div><div class="ends"><span>${isFinite(low) ? f(low) + ' W, 12-month low' : ''}</span><span>${f(cfg.goal)} W goal</span></div>
+    <div class="stats">${stat(kg && s.ftp ? f(s.ftp / kg, 2) : '–', 'W/kg')}${stat(best ? f(best) : '–', '12-month best, W')}</div>`;
+  const b90 = before(pts, 90), ch = k => b90 && s[k] !== null && b90.sig[k] !== null ? sign(s[k] - b90.sig[k], MET[k][2], MET[k][1]) + ' in 90 days' : '';
+  const st = data.status || {}, tl = load4(st.training_load), rl = load4(st.recovery_load);
+  $('#main').innerHTML = `${recovery()}${rampBox()}
+  <section><h2>Your fitness signature</h2><div class="stats">${Object.entries(MET).map(([k, m]) => stat(f(s[k], m[2], m[1]), m[0], ch(k))).join('')}</div>
+    ${picks('metric', [['ftp', 'Threshold'], ['ltp', 'Lower'], ['hie', 'HIE'], ['pp', 'Peak']], ui.metric)}
+    <div id="c1" data-label="${MET[ui.metric][0]} over time"></div><div class="key"><span><i style="background:var(--alt);border-radius:50%"></i>Breakthrough ride</span></div>
+    ${picks('range', [[90, '3 months'], [182, '6 months'], [365, '12 months']], ui.range)}<div id="t1"></div></section>
+  <section><h2>Training load</h2><div class="stats">${stat(f(tl?.total, 1), 'Training load, XSS a day')}${stat(f(rl?.total, 1), 'Recovery load, XSS a day')}${stat(f(num(st.stars ?? data.user?.training_status), 1), 'Stars out of 5', esc(text(st.level)))}${stat(esc(text(st.freshness ?? data.user?.freshness)) || '–', 'Freshness now')}</div>
+    <div id="c2" data-label="Training load and recovery load over time"></div><div class="key"><span><i style="background:var(--low)"></i>Training load</span><span><i style="background:var(--alt)"></i>Recovery load</span></div>
+    <p class="mute">Recovery load above training load means you've recently done more than you're used to.</p><div id="t2"></div></section>
+  <section><h2>Load by system</h2><div class="scroll"><table><thead><tr><th>XSS a day</th><th>Low</th><th>High</th><th>Peak</th></tr></thead><tbody>${[['Training', tl], ['Recovery', rl]].map(([n, o]) => `<tr><td>${n}</td>${SYS.map(x => `<td>${f(o?.[x[0]], 1)}</td>`).join('')}</tr>`).join('')}</tbody></table></div><p class="mute">Low is endurance, High is around threshold, Peak is short hard efforts.</p></section>`;
+  const from = Date.now() - ui.range * DAY, k = ui.metric, M = MET[k], win = pts.filter(p => p.t >= from && p.sig[k] !== null), lw = done().filter(p => p.t >= from && p.tl && p.rl);
+  lines($('#c1'), { series: [{ name: M[0], color: 'var(--low)', pts: win.map(p => [p.t, p.sig[k]]) }], unit: M[1], dec: M[2], goal: k === 'ftp' ? +cfg.goal : null, dots: win.filter(p => p.bt).map(p => [p.t, p.sig[k]]) });
+  lines($('#c2'), { zero: true, dec: 1, series: [{ name: 'Training load', color: 'var(--low)', pts: lw.map(p => [p.t, p.tl.total]) }, { name: 'Recovery load', color: 'var(--alt)', pts: lw.map(p => [p.t, p.rl.total]) }] });
+  $('#t1').innerHTML = table(['Date', 'TP', 'LTP', 'HIE', 'PP'], [...win].reverse().map(p => [dm(p.t) + (p.bt ? ' ★' : ''), f(p.sig.ftp), f(p.sig.ltp), f(p.sig.hie, 1), f(p.sig.pp)]));
+  $('#t2').innerHTML = table(['Date', 'Training', 'Recovery', 'Form'], [...lw].reverse().map(p => [dm(p.t), f(p.tl.total, 1), f(p.rl.total, 1), f(p.form, 1)]));
+}
+function isGroup(r) { const d = new Date(r.t), [h] = cfg.time.split(':').map(Number); return r.name.toLowerCase().includes(cfg.ride.toLowerCase()) || (d.getDay() === +cfg.day && Math.abs(d.getHours() - h) <= 2); }
+function group() {
+  const at = nextRide(), rec = data.rideAt === at ? data.rec : null, st = data.status || {}, hrs = (at - Date.now()) / 36e5, day = DAYS[cfg.day];
+  const tl = load4(rec?.model?.training_load), rl = load4(rec?.model?.recovery_load), fr = text(rec?.freshness);
+  const plan = data.hist.filter(p => p.planned && p.t >= new Date().setHours(0, 0, 0, 0) && p.t < at - 36e5 && ymd(p.t) !== ymd(at));
+  $('#hero').innerHTML = `<h1>${esc(cfg.ride)}, ${when(at, { weekday: 'long', day: 'numeric', month: 'short' })}</h1><div class="big word">${esc(fr) || 'No projection'}</div>
+    <p>${fr ? 'Xert\'s projected freshness for ' + when(at, { hour: 'numeric', minute: '2-digit' }) + '. Riding more before then will change it.' : 'Xert didn\'t return a projection for this ride.'}</p>
+    <div class="stats">${stat(hrs < 48 ? f(hrs) + ' h' : f(hrs / 24, 1) + ' d', 'Until the ride')}${stat(esc(text(st.freshness ?? data.user?.freshness)) || '–', 'Freshness now')}${stat(tl && rl ? sign(tl.total - rl.total, 1) : '–', 'Training minus recovery load on the day')}${stat(f(plan.length), 'Planned sessions before it')}</div>`;
+  const list = data.rides.filter(isGroup), byPath = new Map(data.hist.map(p => [p.path, p])), rd = st.recovery_days || {}, info = data.info || {}, tx = load4(info.target_xss);
+  $('#main').innerHTML = `
+  ${recovery()}<section><h2>Recovered in time?</h2>${SYS.map(([k, n, c]) => { const d = num(rd[k]), ok = Date.now() + d * DAY <= at; return `<div class="sys"><span><i class="dot" style="background:${c}"></i>${n}, ${{ low: 'endurance', high: 'around threshold', peak: 'short hard efforts' }[k]}</span><span>${d === null ? 'Not known' : d <= 0 ? 'Recovered now' : ok ? '✓ Before the ride' : '✕ Not by the ride'}</span><span class="mute">${d > 0 ? 'Ready ' + when(Date.now() + d * DAY, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric' }) : ''}</span></div>`; }).join('')}<p class="mute">Anything you ride between now and then pushes these back.</p></section>
+  <section><h2>Before ${day}</h2>${tx ? `<p>Xert's target today: <b>${f(tx.total)} XSS</b> (Low ${f(tx.low)}, High ${f(tx.high, 1)}, Peak ${f(tx.peak, 1)})</p>` : ''}${info.wotd?.name ? `<p>Suggested workout: <b>${esc(info.wotd.name)}</b></p>` : ''}
+    ${plan.length ? plan.map(p => `<div class="sys"><span>${esc(p.name || 'Planned session')}</span><span>${when(p.t, { weekday: 'short', day: 'numeric', month: 'short' })}</span></div>`).join('') : '<p class="mute">Nothing planned in Xert before the ride.</p>'}</section>
+  <section><h2>Your recent ${esc(cfg.ride)}s</h2>${list.length ? `<div id="c3" data-label="XSS for each group ride"></div>${KEY}
+    ${table(['Date', 'Time', 'XSS', 'High', 'Peak', 'XEP', 'Form'], list.map(r => [dm(r.t), hm(r.dur), f(r.xss?.total), f(r.xss?.high, 1), f(r.xss?.peak, 1), f(r.xep), f(byPath.get(r.path)?.form, 1)]), 'Compare them side by side')}${list.map(row).join('')}`
+    : `<p class="mute">No rides matched "${esc(cfg.ride)}" or a ${day} start near ${esc(cfg.time)}. You can change those in Settings.</p>`}</section>`;
+  if (list.length) stacks($('#c3'), list.slice(0, 16).reverse().map(r => ({ label: dm(r.t), full: dmy(r.t), v: r.xss || {} })));
+}
+const row = r => `<button class="ride" data-ride="${esc(r.path)}"><b>${esc(r.name)} ${r.bt ? '<span class="tag">Breakthrough</span>' : ''}</b><span class="n">${f(r.xss?.total)} XSS</span><span class="mute">${dmy(r.t)}</span><span class="mute r">${hm(r.dur)}</span></button>`;
+function ridesView() {
+  const wk = t => { const d = new Date(t); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return d; }, weeks = [], w0 = wk(Date.now());
+  for (let i = 11; i >= 0; i--) { const d = new Date(w0); d.setDate(d.getDate() - 7 * i); const key = ymd(d), l = data.rides.filter(r => ymd(wk(r.t)) === key), v = {}; SYS.forEach(s => v[s[0]] = l.reduce((a, r) => a + (r.xss?.[s[0]] || 0), 0)); weeks.push({ label: dm(d), full: 'Week of ' + dm(d), v, n: l.length, h: l.reduce((a, r) => a + (r.dur || 0), 0), x: l.reduce((a, r) => a + (r.xss?.total || 0), 0) }); }
+  const W = weeks[11], P = weeks.slice(7, 11), avg = P.reduce((a, w) => a + w.x, 0) / 4;
+  $('#hero').innerHTML = `<h1>This week</h1><div class="big">${f(W.x)}<small> XSS</small></div><p>Your last four full weeks averaged ${f(avg)} XSS.</p>
+    <div class="stats">${stat(f(W.n), W.n === 1 ? 'Ride' : 'Rides')}${stat(hm(W.h), 'Riding time')}${stat(f(P.reduce((a, w) => a + w.n, 0) / 4, 1), 'Rides a week, 4-week average')}${stat(f(data.rides.filter(r => r.bt && r.t > Date.now() - 84 * DAY).length), 'Breakthroughs in 12 weeks')}</div>`;
+  $('#main').innerHTML = `<section><h2>Weekly strain</h2><div id="c4" data-label="Weekly XSS for 12 weeks"></div>${KEY}${table(['Week of', 'Rides', 'Time', 'Low', 'High', 'Peak'], [...weeks].reverse().map(w => [w.label, w.n, hm(w.h), f(w.v.low), f(w.v.high, 1), f(w.v.peak, 1)]))}</section>
+  <section><h2>Your rides</h2>${picks('filter', [['all', 'All'], ['bt', 'Breakthroughs'], ['group', esc(cfg.ride)], ['long', '2 hours+']], ui.filter)}
+    <label>Search by name<input id="q" type="search" value="${esc(ui.q)}"></label><div id="list"></div><button id="more" class="cta">Load 12 older weeks</button></section>`;
+  stacks($('#c4'), weeks); fillList();
+  $('#q').oninput = e => { ui.q = e.target.value; fillList(); };
+  $('#more').onclick = async e => {
+    e.target.disabled = true; e.target.textContent = 'Loading'; const d = data, b = d.blocks;
+    try { const n = await Promise.all([rides(b), rides(b + 1), rides(b + 2)]); if (d !== data) return; d.rides = merge(d.rides, ...n); d.blocks = b + 3; if (ui.tab === 'rides') fillList(); } catch (x) { fail('Couldn\'t load older rides: ' + x.message); }
+    e.target.disabled = false; e.target.textContent = 'Load 12 older weeks';
+  };
+}
+function fillList() {
+  const q = ui.q.trim().toLowerCase(), l = data.rides.filter(r => (ui.filter === 'bt' ? r.bt : ui.filter === 'group' ? isGroup(r) : ui.filter === 'long' ? r.dur >= 7200 : true) && (!q || r.name.toLowerCase().includes(q)));
+  $('#list').innerHTML = l.length ? `<p class="mute">${l.length} since ${dm(Date.now() - data.blocks * 28 * DAY)}</p>` + l.map(row).join('') : '<p class="mute">No rides match.</p>';
+}
+function best(p, n) { if (p.length < n) return null; let s = 0, m = 0; for (let i = 0; i < p.length; i++) { s += p[i]; if (i >= n) s -= p[i - n]; if (i >= n - 1) m = Math.max(m, s); } return m / n; }
+let opened = 0;
+async function openRide(path) {
+  const r = data.rides.find(x => x.path === path), d = $('#ridedlg'), id = ++opened; if (!r) return;
+  const S = r.sig || {};
+  d.innerHTML = `<div class="dh"><h2>${esc(r.name)}</h2><button data-close>Close</button></div><p class="mute">${dmy(r.t)}, ${when(r.t, { hour: 'numeric', minute: '2-digit' })}</p>${r.bt ? '<p><span class="tag">Breakthrough</span> This ride changed your signature.</p>' : ''}
+    <div class="stats">${stat(hm(r.dur), 'Riding time')}${stat(f(r.dist, 1, ' km'), 'Distance')}${stat(f(r.climb, 0, ' m'), 'Climbing')}${stat(f(r.xss?.total), 'XSS', `Low ${f(r.xss?.low)}, High ${f(r.xss?.high, 1)}, Peak ${f(r.xss?.peak, 1)}`)}${stat(f(r.xep, 0, ' W'), 'XEP, equivalent power')}${stat(esc(r.focus) || '–', 'Focus')}${stat(f(r.diff), 'Difficulty, XSS an hour')}${stat(f(S.ftp, 0, ' W'), 'Threshold on the day')}</div>${r.desc ? `<p>${esc(r.desc)}</p>` : ''}<div id="streams"><p class="mute" style="margin-top:20px">Loading the power trace</p></div>`;
+  d.showModal(); d.scrollTop = 0;
+  const box = d.querySelector('#streams');
+  try {
+    const j = await api('v2/activity/' + encodeURIComponent(path), { include_session_data: 1 }); seen['v2/activity/{ride}'] = j; if (id !== opened || !d.open) return;
+    const s = j.streams || {}, arr = k => Array.isArray(s[k]) && s[k].some(v => num(v) !== null) ? s[k] : null, pw = arr('power'), mpa = arr('mpa'), hr = arr('hr'), res = num(j.resolution ?? s.resolution) || 1;
+    if (!pw && !hr) { box.innerHTML = '<p class="mute">Xert has no power or heart rate trace for this ride.</p>'; return; }
+    const ref = pw || hr, tm = arr('time'), n = ref.length, step = Math.max(1, Math.ceil(n / 360)), p = pw?.map(v => num(v) || 0);
+    const t0 = tm ? num(tm[0]) : 0, X = i => tm && num(tm[i]) !== null ? tm[i] - t0 : i * res;
+    const red = (a, fn) => { const o = []; for (let i = 0; i < n; i += step) { const c = a.slice(i, i + step).map(num).filter(v => v !== null); if (c.length) o.push([X(i), fn(c)]); } return o; };
+    const mean = c => c.reduce((a, b) => a + b, 0) / c.length, min = c => Math.min(...c), clock = x => Math.floor(x / 3600) + ':' + String(Math.floor(x % 3600 / 60)).padStart(2, '0');
+    const hv = hr?.map(num).filter(v => v > 0) || [], mv = mpa?.map(num).filter(v => v > 0) || [], top = a => a.reduce((x, y) => Math.max(x, y), 0);
+    const B = m => f(p && best(p, Math.round(m * 60 / res)), 0, ' W');
+    box.innerHTML = (p ? `<h2 style="margin-top:26px">Power and what you had left</h2><div id="c5" data-label="Power and maximal power available"></div><div class="key"><span><i style="background:var(--low)"></i>Power</span>${mpa ? '<span><i style="background:var(--alt)"></i>MPA, the most you could produce</span>' : ''}</div><p class="mute">Where the lines come close, you were near your limit.</p>
+      <div class="stats">${stat(B(1), 'Best 1 min')}${stat(B(5), 'Best 5 min')}${stat(B(20), 'Best 20 min')}${stat(B(50), 'Best 50 min')}${stat(f(mean(p), 0, ' W'), 'Average power')}${stat(f(top(p), 0, ' W'), 'Highest power')}${S.ftp ? stat(hm(p.filter(v => v > S.ftp).length * res), 'Time above threshold') : ''}${mv.length ? stat(f(mv.reduce((a, b) => Math.min(a, b)), 0, ' W'), 'Lowest MPA') : ''}</div>` : '')
+      + (hv.length ? `<h2 style="margin-top:26px">Heart rate</h2><div id="c6" data-label="Heart rate"></div><div class="stats">${stat(f(mean(hv)), 'Average bpm')}${stat(f(top(hv)), 'Highest bpm')}</div>` : '');
+    if (p) lines($('#c5'), { series: [{ name: 'Power', color: 'var(--low)', thin: 1, pts: red(p, mean) }, ...(mpa ? [{ name: 'MPA', color: 'var(--alt)', pts: red(mpa, min) }] : [])], unit: ' W', zero: true, xf: clock, xt: clock, H: 250 });
+    if (hv.length) lines($('#c6'), { series: [{ name: 'Heart rate', color: 'var(--alt)', pts: red(hr, mean) }], unit: ' bpm', xf: clock, xt: clock, H: 190 });
+  } catch (e) { if (id === opened) box.innerHTML = `<p class="mute">Couldn't load the trace: ${esc(e.message)}</p>`; }
+}
+
+// ---------- Shell ----------
+function render() {
+  if (!data) return;
+  rounds.splice(0).forEach(r => r.disconnect());
+  $('#grouptab').textContent = DAYS[cfg.day];
+  document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === ui.tab));
+  $('#sync').textContent = demo ? 'Sample data, not yours' : data.at ? 'Updated ' + when(data.at, { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : 'Not updated';
+  ({ fitness, group, rides: ridesView }[ui.tab] || fitness)();
+}
+function banner() {
+  const n = $('#note'); n.hidden = !demo; if (!demo) return;
+  n.innerHTML = canConnect ? `<div class="wrap"><p>You're looking at sample data. Connect to see your own.</p><p>First, add this exact address under Redirect on Xert's My App page:</p><code id="addr">${esc(REDIRECT)}</code><button id="copy">Copy address</button><button id="go">Connect to Xert</button></div>`
+    : '<div class="wrap"><p>Preview with sample data.</p><p>To connect your Xert account, put this page at its own web address and open it there.</p></div>';
+  if (canConnect) { $('#go').onclick = () => connect().catch(e => fail(e.message)); $('#copy').onclick = async e => { try { await navigator.clipboard.writeText(REDIRECT); e.target.textContent = 'Copied'; } catch { getSelection().selectAllChildren($('#addr')); e.target.textContent = 'Selected, now copy it'; } }; }
+}
+const shape = (v, d = 0) => Array.isArray(v) ? (v.length ? '[' + v.length + ' × ' + shape(v[0], d + 1) + ']' : '[]') : v && typeof v === 'object' ? d > 3 ? '{…}' : '{' + Object.entries(v).map(([k, x]) => k + ': ' + shape(x, d + 1)).join(', ') + '}' : v === null ? 'null' : typeof v;
+function settings() {
+  const d = $('#setdlg');
+  d.innerHTML = `<div class="dh"><h2>Settings</h2><button data-close>Close</button></div><form id="sf"><label>Threshold Power goal, W<input id="s-goal" type="number" inputmode="numeric" min="50" max="600" required value="${esc(cfg.goal)}"></label><label>Group ride name<input id="s-ride" required maxlength="40" value="${esc(cfg.ride)}"></label><label>Day<select id="s-day">${DAYS.map((n, i) => `<option value="${i}" ${i == cfg.day ? 'selected' : ''}>${n}</option>`).join('')}</select></label><label>Start time<input id="s-time" type="time" required value="${esc(cfg.time)}"></label><label>Measure ramp rate from<input id="s-ramp" type="date" required max="${ymd(Date.now() - DAY)}" min="${ymd(Date.now() - 363 * DAY)}" value="${esc(cfg.rampFrom)}"></label><button class="cta">Save</button></form>
+    ${demo ? '' : '<p class="mute" style="margin-top:20px">Your sign-in and last loaded data are kept in this browser only.</p><button id="off">Disconnect and clear this phone</button>'}
+    <details><summary>Data check</summary><p class="mute">The field names Xert returned, without your values. Useful if something shows as a dash.</p><div class="scroll" style="overflow-wrap:anywhere;font-size:13px">${Object.entries(seen).map(([k, v]) => `<p><b>${esc(k)}</b><br>${esc(shape(v))}</p>`).join('')}</div></details>`;
+  d.showModal();
+  $('#sf').onsubmit = e => { e.preventDefault(); Object.assign(cfg, { goal: +$('#s-goal').value, ride: $('#s-ride').value.trim() || DEFAULTS.ride, day: +$('#s-day').value, time: $('#s-time').value, rampFrom: $('#s-ramp').value }); store.set('cfg', cfg); d.close(); if (nextRide() !== data?.rideAt || rampStart() !== data?.ramp?.start) load(); else render(); };
+  if (!demo) $('#off').onclick = async () => {
+    const t = store.get('tok'); ['tok', 'cache', 'pkce'].forEach(store.del); d.close();
+    if (t) fetch(HOST + 'revoke', { method: 'POST', body: new URLSearchParams({ token: t.r || t.a, client_id: CLIENT_ID }) }).catch(() => {});
+    seen = {}; data = null; demo = true; banner(); load();
+  };
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) { if (e.target.matches('dialog')) e.target.close(); return; }
+  if (b.dataset.tab) { ui.tab = b.dataset.tab; store.set('tab', ui.tab); render(); scrollTo(0, 0); }
+  else if ('close' in b.dataset) b.closest('dialog').close();
+  else if (b.dataset.ride) openRide(b.dataset.ride);
+  else if (b.dataset.v && b.parentElement.dataset.pick) { const k = b.parentElement.dataset.pick, y = scrollY; ui[k] = k === 'range' ? +b.dataset.v : b.dataset.v; if (k === 'filter') { b.parentElement.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); fillList(); } else { render(); scrollTo(0, y); } }
+});
+$('#refresh').onclick = load; $('#setbtn').onclick = settings;
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !demo && data && Date.now() - data.at > 15 * 6e4) load(); });
+
+// ---------- Sample data, in the shape Xert returns ----------
+let made = null;
+function make() {
+  let s = 7; const R = () => (s = s * 16807 % 2147483647) / 2147483647, h = [], a = []; let tp = 262, tl = 62, rl = 62; const now = Date.now();
+  for (let d = 364; d >= 0; d--) {
+    const t = new Date(now - d * DAY), wd = t.getDay(), sat = wd === 6, on = sat || [2, 3, 5, 0].includes(wd) && R() > (d > 90 && d < 150 ? .75 : .2); let x = 0, pk = 0, hi = 0;
+    if (on) {
+      const long = wd === 0 && R() > .5, dur = sat ? 5400 + R() * 900 : long ? 9000 + R() * 2400 : 3300 + R() * 1500; t.setHours(sat ? 7 : 6, 5, 0, 0); if (+t > now) continue;
+      hi = sat ? 9 + R() * 5 : R() * 5; pk = sat ? 2 + R() * 2 : R(); x = dur / 3600 * (sat ? 82 : 62) + hi + pk;
+      const bt = sat && R() > .8; tp += (d > 90 && d < 150 ? -.55 : .22) + (bt ? 3 : 0); tp = Math.min(tp, 291);
+      const sig = { ltp: tp * .79, ftp: tp, hie: 21 + tp / 60, pp: 1020 + tp / 2 }, name = sat ? 'War Ride' : long ? 'Sunday endurance' : ['Zwift race', 'Trainer session', 'Morning spin'][Math.floor(R() * 3)], path = 'sample' + d;
+      h.push({ date: t.toISOString(), path, name, activity_type: 'Cycling', planned: false, breakthrough: bt, signature: sig, training_load: { total: tl, low: tl * .94, high: tl * .05, peak: tl * .01 }, recovery_load: { total: rl, low: rl * .94, high: rl * .05, peak: rl * .01 }, form: tl - rl });
+      a.push({ path, name, description: '', activity_type: 'Cycling', start_date: t.toISOString(), distance: dur / 3600 * 33, total_elevation_gain: dur / 30, summary: { duration: dur, xss: { total: x, low: x - hi - pk, high: hi, peak: pk }, xep: tp * (sat ? .88 : .7), focus: sat ? 'Breakaway Specialist' : 'Endurance', difficulty: sat ? 84 : 58, sig, breakthrough: bt } });
+    }
+    tl += (x - tl) / 42; rl += (x - rl) / 9;
+  }
+  for (const d of [1, 3, 5]) h.push({ date: ymd(now + d * DAY), path: 'plan' + d, name: ['Endurance 75 min', 'Threshold 60 min', 'Easy 45 min'][(d - 1) / 2], activity_type: 'Cycling', planned: true, breakthrough: false });
+  return made = { h, a, tl, rl, tp };
+}
+async function sample(path, q) {
+  const m = made || make(), sig = { ltp: m.tp * .79, ftp: m.tp, hie: 21 + m.tp / 60, pp: 1020 + m.tp / 2 }, L = v => ({ total: v, low: v * .94, high: v * .05, peak: v * .01 });
+  if (path === 'v2/user') return { name: 'Sample rider', weight: 78, sport: 'Cycling', signature: sig, freshness: 'Very tired', training_status: 3 };
+  if (path === 'v2/training_info') return { signature: sig, target_xss: { total: 74, low: 70, high: 3.4, peak: .6 }, wotd: { type: 'forecast', name: 'Endurance 75 min' } };
+  if (path === 'v2/training/status') return { stars: 3, level: 'Competitive', freshness: 'Very tired', training_load: L(m.tl), recovery_load: L(m.rl), recovery_days: { low: 26 / 24, high: 5.1, peak: 4.9 } };
+  if (path === 'v2/fitness/history') return { points: m.h };
+  if (path.endsWith('recovery') && ts(q.at) < Date.now()) return { model: { training_load: L(m.tl - (Date.now() - ts(q.at)) / DAY * .3) } };
+  if (path.endsWith('recovery')) return { freshness: 'Tired', model: { training_load: L(m.tl * .95), recovery_load: L(m.rl * .7) } };
+  if (path === 'v2/activity') return { activities: m.a.filter(a => ts(a.start_date) >= ts(q.from) && ts(a.start_date) <= ts(q.to)), next_cursor: null };
+  const a = m.a.find(x => path.endsWith('/' + x.path)), n = Math.round(a.summary.duration), hard = a.summary.difficulty > 80, st = { time: [], power: [], mpa: [], hr: [] }; let w = 0, hr = 95;
+  for (let i = 0; i < n; i++) { const sur = hard && i > 1200 && i < n - 900 && i % 420 < 70, p = Math.max(0, m.tp * (sur ? 1.5 : hard ? .74 : .66) + 45 * Math.sin(i / 9) * Math.sin(i / 47)); w = Math.max(0, Math.min(15, w + (p - m.tp) / 1000 * (p > m.tp ? 1 : .35))); hr += ((p > m.tp ? 172 : 100 + p * .2) - hr) / 70; st.time.push(i); st.power.push(p); st.mpa.push(sig.pp - (sig.pp - m.tp) * (w / sig.hie) ** 2); st.hr.push(hr); }
+  return { ...a, resolution: 1, streams: st };
+}
+
+// ---------- Start ----------
+(async () => {
+  let msg = '';
+  if (canConnect) { try { await finishSignIn(); } catch (e) { msg = e.message; } demo = !store.get('tok'); }
+  banner();
+  if (!demo) { data = store.get('cache'); if (data) render(); }
+  await load(); if (msg) fail(msg);
+})();
+}
+</script>
+</body>
+</html>

@@ -347,13 +347,13 @@ function fitness() {
 function isGroup(r) { const d = new Date(r.t), [h] = cfg.time.split(':').map(Number); return r.name.toLowerCase().includes(cfg.ride.toLowerCase()) || (r.dur >= 1800 && !/^zwift/i.test(r.name) && d.getDay() === +cfg.day && Math.abs(d.getHours() - h) <= 2); }
 function group() {
   const at = nextRide(), rec = data.rideAt === at ? data.rec : null, st = data.status || {}, hrs = (at - Date.now()) / 36e5, day = DAYS[cfg.day];
-  const tl = load4(rec?.model?.training_load), rl = load4(rec?.model?.recovery_load), fr = text(rec?.freshness);
+  const fr = text(rec?.freshness), list = data.rides.filter(isGroup);
   const rodeToday = data.rides.some(r => ymd(r.t) === ymd(Date.now()));   // today's session is done once you've ridden
   const plan = data.hist.filter(p => p.planned && !(rodeToday && ymd(p.t) === ymd(Date.now())) && p.t >= new Date().setHours(0, 0, 0, 0) && p.t < at - 36e5 && ymd(p.t) !== ymd(at));
   $('#hero').innerHTML = `<h1>${esc(cfg.ride)}, ${when(at, { weekday: 'long', day: 'numeric', month: 'short' })}</h1><div class="big word">${esc(fr) || 'No projection'}</div>
     <p>${fr ? 'Xert\'s projected freshness for ' + when(at, { hour: 'numeric', minute: '2-digit' }) + '. Riding more before then will change it.' : 'Xert didn\'t return a projection for this ride.'}</p>
-    <div class="stats">${stat(hrs < 48 ? f(hrs) + ' h' : f(hrs / 24, 1) + ' d', 'Until the ride')}${stat(esc(text(st.freshness)) || '–', 'Freshness now')}${stat(tl && rl ? sign(tl.total - rl.total, 1) : '–', 'Training minus recovery load on the day')}${stat(f(plan.length), 'Planned sessions before it')}</div>`;
-  const list = data.rides.filter(isGroup), byPath = new Map(data.hist.map(p => [p.path, p])), rd = st.recovery_days || {}, info = data.info || {}, tx = load4(info.target_xss);
+    <div class="stats">${stat(hrs < 48 ? f(hrs) + ' h' : f(hrs / 24, 1) + ' d', 'Until the ride')}${stat(esc(text(st.freshness)) || '–', 'Freshness now')}${stat(f(list[0]?.xss?.total), 'XSS in your last ' + esc(cfg.ride))}${stat(f(plan.length), 'Planned sessions before it')}</div>`;
+  const byPath = new Map(data.hist.map(p => [p.path, p])), rd = st.recovery_days || {}, info = data.info || {}, tx = load4(info.target_xss);
   $('#main').innerHTML = `
   ${recovery()}<section><h2>Recovered in time?</h2>${SYS.map(([k, n, c]) => { const d = num(rd[k]), ok = Date.now() + d * DAY <= at; return `<div class="sys"><span><i class="dot" style="background:${c}"></i>${n}, ${{ low: 'endurance', high: 'around threshold', peak: 'short hard efforts' }[k]}</span><span>${d === null ? 'Not known' : d <= 0 ? 'Recovered now' : ok ? '✓ Before the ride' : '✕ Not by the ride'}</span><span class="mute">${d > 0 ? 'Ready ' + when(Date.now() + d * DAY, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric' }) : ''}</span></div>`; }).join('')}<p class="mute">Anything you ride between now and then pushes these back.</p></section>
   <section><h2>Before ${day}</h2>${tx ? `<p>Left in Xert's target today: <b>${f(tx.total)} XSS</b> (Low ${f(tx.low)}, High ${f(tx.high, 1)}, Peak ${f(tx.peak, 1)})</p>` : ''}${info.wotd?.name ? `<p>Suggested workout: <b>${esc(info.wotd.name)}</b></p>` : ''}

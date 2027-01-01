@@ -40,6 +40,7 @@ section{padding:24px 0;border-bottom:1px solid var(--line)}
 details{margin-top:10px}summary{min-height:44px;display:flex;align-items:center;color:var(--link);font-weight:500;cursor:pointer}
 .scroll{overflow:auto;max-height:340px}table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
 th,td{text-align:right;padding:8px 6px;border-bottom:1px solid var(--line);white-space:nowrap}th:first-child,td:first-child{text-align:left}th{color:var(--mute);font-weight:500}
+tr[data-open]{cursor:pointer}
 .ride{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;width:100%;text-align:left;background:none;border-radius:0;border-bottom:1px solid var(--line);padding:12px 0}
 .ride b{overflow-wrap:anywhere;font-weight:600}.ride .n{font:700 24px/1.1 "Barlow Condensed","Arial Narrow",sans-serif;text-align:right}
 .ride .mute{grid-column:1}.ride .mute.r{grid-column:2;text-align:right}
@@ -77,7 +78,7 @@ dialog{border:0;padding:16px;width:100%;max-width:880px;max-height:94dvh;margin:
 // ---------- Settings you may want to change ----------
 const CLIENT_ID = 'xa_34fc5456d534026657d19703e006a3ef';
 const SCOPE = 'training:read activities:read';           // read-only
-const DEFAULTS = { goal: 320, ride: 'Saturday Shoot Out', day: 6, time: '07:00', rampFrom: '2026-12-12' };
+const DEFAULTS = { goal: 320, ride: 'Saturday Shoot Out', day: 6, time: '07:00', rampFrom: '2026-12-12', minNP: 240 };
 // The Shoot Out loop. Its start, finish and the corner the short cut misses are read from
 // one of the rider's own rides in Xert (seconds into that ride), so no locations sit in this file.
 const LOOP = { name: 'Inverloch/Wonny/Cape loop', day: '2026-11-21', start: 630, finish: 4152, via: 2622 };
@@ -215,19 +216,20 @@ async function load() {
   if (lost) { ['tok', 'cache', 'shoot', 'loop'].forEach(store.del); shootFor = null; data = null; demo = true; await load(); banner(); fail('Xert signed this app out. Press Connect to sign in again.'); return; }
   const bad = res.map((r, i) => r.status === 'rejected' ? names[i] + ' (' + r.reason.message + ')' : '').filter(Boolean);
   if (bad.length === res.length && old) { fail('Couldn\'t reach Xert, so this is your last saved data.'); render(); return; }
+  const since = Math.min(Date.now() - 84 * DAY, old?.since || Infinity);
   data = {
-    demo, at: bad.length === res.length ? 0 : Date.now(), blocks: 3, rideAt: at,
+    demo, at: bad.length === res.length ? 0 : Date.now(), since, blocks: Math.max(3, Math.min(13, Math.floor((Date.now() - since) / (28 * DAY) + .01))), rideAt: at,
     info: v(0) || old?.info || null, status: v(1) || old?.status || null,
     hist: v(2) ? listIn(v(2)).map(point).filter(p => p.t).sort((a, b) => a.t - b.t) : old?.hist || [],
     ramp: { start: tS, s: pS, t28, m: p28 },
-    rec: v(3) || (old?.rideAt === at ? old.rec : null), rides: v(4) ? merge(...v(4)) : old?.rides || []
+    rec: v(3) || (old?.rideAt === at ? old.rec : null), rides: v(4) ? merge(...v(4), (old?.rides || []).filter(r => r.t < Date.now() - 84 * DAY)) : old?.rides || []
   };
   if (!demo) store.set('cache', data);
   if (bad.length) fail('Xert didn\'t return: ' + bad.join('; ') + '.');
   render();
 }
 
-// ---------- Shoot Out numbers ----------
+// ---------- Loop rides ----------
 //<analysis>
 const metres = (a, b) => { const k = Math.PI / 180; return 6371000 * Math.hypot((b[1] - a[1]) * k * Math.cos(a[0] * k), (b[0] - a[0]) * k); };
 // Normalised power: 30-second rolling average, to the 4th power, averaged, 4th root. Best window of `secs`.
@@ -273,37 +275,40 @@ async function getLoop() {
   const at = x => { let b = 0; const n = s.lat.length, r = num(q.resolution) || 1; for (let i = 0; i < n; i++) { const T = k => s.time ? s.time[k] - s.time[0] : k * r; if (Math.abs(T(i) - x) < Math.abs(T(b) - x)) b = i; } return [+s.lat[b], +s.lng[b]]; };
   g = { key: JSON.stringify(LOOP), start: at(LOOP.start), finish: at(LOOP.finish), via: at(LOOP.via) }; store.set('loop', g); return g;
 }
-async function readShoots() {        // one ride at a time: Xert allows 100 full rides an hour
+// Any outdoor ride long enough to hold the loop and 50 minutes of riding, whatever the day.
+const mayLoop = r => r.dur >= 3000 && !/^zwift/i.test(r.name) && (r.dist === null || (r.dist >= 33 && r.dist <= 130));
+async function readShoots() {        // one ride at a time, paced: Xert allows 60 requests a minute and 100 full rides an hour
   if (shootBusy || !data) return; const mode = demo, all = shootLoad(); shootBusy = true; shootErr = '';
   try {
     let seg;
     for (;;) {
-      const r = data && demo === mode && data.rides.filter(isGroup).find(x => !(x.path in all)); if (!r) break;
+      const r = data && demo === mode && data.rides.filter(mayLoop).find(x => !(x.path in all)); if (!r) break;
       seg ??= (await getLoop()) || false;
       const j = await api('v2/activity/' + encodeURIComponent(r.path), { include_session_data: 1 }); if (demo !== mode) break;
       all[r.path] = analyse(j.streams || {}, num(j.resolution) || 1, seg); if (!mode) store.set('shoot', all);
       if (ui.tab === 'group') drawShoots();
+      if (!mode) await new Promise(k => setTimeout(k, 700));
     }
   } catch (e) { shootErr = e.message; }
   shootBusy = false; if (demo !== mode) readShoots(); else if (ui.tab === 'group') drawShoots();
 }
 function drawShoots() {
   const box = $('#shoot'); if (!box || !data) return;
-  const all = shootLoad(), list = data.rides.filter(isGroup), got = list.filter(r => all[r.path]), A = r => all[r.path] || {}, np = got.filter(r => A(r).np50), last = list[0], prev = np.find(r => r !== last), kg = num(data.info?.weight);
-  const quick = full => got.filter(r => A(r).loop && A(r).loop.full === full).sort((a, b) => A(a).loop.secs - A(b).loop.secs)[0], qf = quick(true), qs = quick(false), top = [...np].sort((a, b) => A(b).np50 - A(a).np50)[0], lp = last && A(last).loop, wait = list.length - got.length;
-  const open = box.querySelector('details')?.open, route = l => l ? (l.full ? 'Full loop' : 'Short cut') : 'Not ridden';
-  box.innerHTML = `<h2>Your ${esc(cfg.ride)}s</h2>${!list.length ? `<p class="mute">No rides matched "${esc(cfg.ride)}" or a ${DAYS[cfg.day]} start near ${esc(cfg.time)}. Rides under 30 minutes and Zwift rides don't count. You can change the day and time in Settings.</p>` : `
-    <p>Last ride, ${dm(last.t)}</p><div class="stats">${stat(f(A(last).np50, 0, ' W'), 'Normalised power, best 50 min', A(last).np50 ? [kg ? f(A(last).np50 / kg, 2) + ' W/kg' : '', prev ? sign(A(last).np50 - A(prev).np50, 0, ' W') + ' on ' + dm(prev.t) : ''].filter(Boolean).join(', ') : got.includes(last) ? 'Ride was under 50 min' : '')}${stat(clockOf(lp?.secs), lp ? route(lp) + ' time' : 'Loop time', lp?.np ? f(lp.np, 0, ' W') + ' normalised for the loop' : got.includes(last) ? 'You didn\'t ride the loop' : '')}
-    ${stat(f(top && A(top).np50, 0, ' W'), 'Best 50 min here', top ? dm(top.t) : '')}${stat(clockOf(qf && A(qf).loop.secs), 'Fastest full loop here', qf ? dm(qf.t) : 'None yet in these rides')}</div>
-    ${np.length > 1 ? '<div id="c3" data-label="Best 50 minute normalised power for each ride" style="margin-top:8px"></div><p class="mute">Best 50 min normalised power, ride by ride.</p>' : ''}
-    <div class="scroll" style="margin-top:8px"><table><thead><tr><th>Date</th><th>50 min</th><th>Full loop</th><th>Short cut</th><th>XSS</th></tr></thead><tbody>${list.map(r => `<tr><td>${dm(r.t)}</td><td>${f(A(r).np50, 0, ' W')}</td><td>${A(r).loop?.full ? clockOf(A(r).loop.secs) : '–'}</td><td>${A(r).loop && !A(r).loop.full ? clockOf(A(r).loop.secs) : '–'}</td><td>${f(r.xss?.total)}</td></tr>`).join('')}</tbody></table></div>
-    <p class="mute">${shootErr ? 'Stopped reading rides: ' + esc(shootErr) + '. Refresh to carry on.' : wait ? 'Reading ride ' + (got.length + 1) + ' of ' + list.length : 'Loop is Strava\'s ' + LOOP.name + ', timed from Xert\'s GPS. The short cut skips Billson St.' + (qs ? ' Fastest short cut here: ' + clockOf(A(qs).loop.secs) + ', ' + dm(qs.t) + '.' : '')}</p>
-    ${data.blocks < 13 ? '<button id="year">Load the last 12 months</button>' : ''}`}`;
-  if (open && box.querySelector('details')) box.querySelector('details').open = true;
-  if (np.length > 1) { const pts = [...np].reverse().map(r => [r.t, A(r).np50]); lines($('#c3'), { series: [{ name: 'Best 50 min', color: 'var(--low)', pts }], unit: ' W', dots: pts, dotColor: 'var(--low)', dotNote: '', H: 200 }); }
+  const all = shootLoad(), A = r => all[r.path], may = data.rides.filter(mayLoop), read = may.filter(A).length, kg = num(data.info?.weight), min = +cfg.minNP;
+  const hard = may.filter(r => A(r)?.loop && A(r).np50 > min), list = hard.filter(r => ui.route === 'all' || A(r).loop.full === (ui.route === 'full'));
+  const fastest = full => hard.filter(r => A(r).loop.full === full).sort((a, b) => A(a).loop.secs - A(b).loop.secs)[0], qf = fastest(true), qs = fastest(false), top = [...hard].sort((a, b) => A(b).np50 - A(a).np50)[0];
+  const last = hard[0], L = last && A(last), same = last && hard.find(r => r !== last && A(r).loop.full === L.loop.full), day = t => when(t, { weekday: 'short', day: 'numeric', month: 'short' }), gap = same && L.loop.secs - A(same).loop.secs;
+  box.innerHTML = `<h2>Hard loop rides</h2><p>Any day, on either loop, with a best 50 min over ${f(min)} W.</p>
+    ${last ? `<div class="stats">${stat(f(L.np50, 0, ' W'), 'Latest best 50 min, normalised', day(last.t) + (kg ? ', ' + f(L.np50 / kg, 2) + ' W/kg' : ''))}${stat(clockOf(L.loop.secs), 'Latest ' + (L.loop.full ? 'full loop' : 'short cut'), same ? (gap ? clockOf(Math.abs(gap)) + (gap < 0 ? ' faster' : ' slower') : 'Same') + ' than ' + day(same.t) : '')}${stat(f(A(top).np50, 0, ' W'), 'Highest 50 min', day(top.t))}${stat(f(hard.length), hard.length === 1 ? 'Ride over ' + f(min) + ' W' : 'Rides over ' + f(min) + ' W', 'Since ' + dm(Date.now() - data.blocks * 28 * DAY))}${stat(clockOf(qf && A(qf).loop.secs), 'Fastest full loop', qf ? day(qf.t) : 'None yet')}${stat(clockOf(qs && A(qs).loop.secs), 'Fastest short cut', qs ? day(qs.t) : 'None yet')}</div>
+    ${picks('route', [['all', 'Both loops'], ['full', 'Full loop'], ['short', 'Short cut']], ui.route)}
+    ${list.length > 1 ? '<div id="c3" data-label="Best 50 minute normalised power for each loop ride"></div><p class="mute">Best 50 min normalised power, ride by ride.</p>' : ''}
+    ${list.length ? `<div class="scroll" style="margin-top:8px;max-height:440px"><table><thead><tr><th>Date</th><th>50 min</th>${ui.route === 'short' ? '' : '<th>Full loop</th>'}${ui.route === 'full' ? '' : '<th>Short cut</th>'}<th>XSS</th></tr></thead><tbody>${list.map(r => { const l = A(r).loop, c = clockOf(l.secs); return `<tr data-open="${esc(r.path)}"><td>${day(r.t)}</td><td>${f(A(r).np50, 0, ' W')}</td>${ui.route === 'short' ? '' : `<td>${l.full ? c : '–'}</td>`}${ui.route === 'full' ? '' : `<td>${l.full ? '–' : c}</td>`}<td>${f(r.xss?.total)}</td></tr>`; }).join('')}</tbody></table></div>` : '<p class="mute">None on this loop yet.</p>'}` : read === may.length ? '<p class="mute">None yet. You can lower the cut-off in Settings.</p>' : ''}
+    <p class="mute">${shootErr ? 'Stopped reading rides at ' + read + ' of ' + may.length + ': ' + esc(shootErr) + '. Tap Refresh later to carry on.' : read < may.length ? 'Checking ride ' + (read + 1) + ' of ' + may.length : 'Loop is Strava\'s ' + LOOP.name + ', timed from Xert\'s GPS. The short cut skips Billson St. Tap a ride to open it.'}</p>
+    ${data.blocks < 13 ? '<button id="year">Load the last 12 months</button>' : ''}`;
+  if (last && list.length > 1) { const pts = [...list].reverse().map(r => [r.t, A(r).np50]); lines($('#c3'), { series: [{ name: 'Best 50 min', color: 'var(--low)', pts }], unit: ' W', dots: pts, dotColor: 'var(--low)', dotNote: '', H: 200 }); }
   const y = $('#year'); if (y) y.onclick = async () => {
     y.disabled = true; y.textContent = 'Loading'; const d = data;
-    try { while (d.blocks < 13) { const n = await Promise.all([0, 1, 2].filter(i => d.blocks + i < 13).map(i => rides(d.blocks + i))); if (d !== data) return; d.rides = merge(d.rides, ...n); d.blocks = Math.min(13, d.blocks + 3); } } catch (x) { fail('Couldn\'t load older rides: ' + x.message); }
+    try { while (d.blocks < 13) { const n = await Promise.all([0, 1, 2].filter(i => d.blocks + i < 13).map(i => rides(d.blocks + i))); if (d !== data) return; d.rides = merge(d.rides, ...n); d.blocks = Math.min(13, d.blocks + 3); d.since = Date.now() - d.blocks * 28 * DAY; } if (!demo) store.set('cache', d); } catch (x) { fail('Couldn\'t load older rides: ' + x.message); }
     drawShoots(); readShoots();
   };
 }
@@ -378,7 +383,7 @@ const stat = (v, l, s = '') => `<div><b>${v}</b><span>${l}</span>${s ? `<span>${
 const picks = (id, opts, cur) => `<div class="pick" data-pick="${id}">${opts.map(([k, l]) => `<button data-v="${k}" aria-pressed="${k == cur}">${l}</button>`).join('')}</div>`;
 
 // ---------- Views ----------
-const ui = { tab: store.get('tab', 'fitness'), metric: 'ftp', range: 365, filter: 'all', q: '' };
+const ui = { tab: store.get('tab', 'fitness'), metric: 'ftp', range: 365, filter: 'all', route: 'all', q: '' };
 const MET = { ftp: ['Threshold Power', ' W', 0], ltp: ['Lower Threshold', ' W', 0], hie: ['High Intensity Energy', ' kJ', 1], pp: ['Peak Power', ' W', 0] };
 const done = () => data.hist.filter(p => !p.planned && p.t <= Date.now() + DAY);
 const sigPts = () => done().filter(p => p.sig?.ftp);
@@ -458,7 +463,7 @@ function ridesView() {
   $('#q').oninput = e => { ui.q = e.target.value; fillList(); };
   $('#more').onclick = async e => {
     e.target.disabled = true; e.target.textContent = 'Loading'; const d = data, b = d.blocks;
-    try { const n = await Promise.all([rides(b), rides(b + 1), rides(b + 2)]); if (d !== data) return; d.rides = merge(d.rides, ...n); d.blocks = b + 3; if (ui.tab === 'rides') fillList(); } catch (x) { fail('Couldn\'t load older rides: ' + x.message); }
+    try { const n = await Promise.all([rides(b), rides(b + 1), rides(b + 2)]); if (d !== data) return; d.rides = merge(d.rides, ...n); d.blocks = b + 3; d.since = Date.now() - d.blocks * 28 * DAY; if (ui.tab === 'rides') fillList(); } catch (x) { fail('Couldn\'t load older rides: ' + x.message); }
     e.target.disabled = false; e.target.textContent = 'Load 12 older weeks';
   };
 }
@@ -512,11 +517,11 @@ function banner() {
 const shape = (v, d = 0) => Array.isArray(v) ? (v.length ? '[' + v.length + ' × ' + shape(v[0], d + 1) + ']' : '[]') : v && typeof v === 'object' ? d > 3 ? '{…}' : '{' + Object.entries(v).map(([k, x]) => k + ': ' + shape(x, d + 1)).join(', ') + '}' : v === null ? 'null' : typeof v;
 function settings() {
   const d = $('#setdlg');
-  d.innerHTML = `<div class="dh"><h2>Settings</h2><button data-close>Close</button></div><form id="sf"><label>Threshold Power goal, W<input id="s-goal" type="number" inputmode="numeric" min="50" max="600" required value="${esc(cfg.goal)}"></label><label>Group ride name<input id="s-ride" required maxlength="40" value="${esc(cfg.ride)}"></label><label>Day<select id="s-day">${DAYS.map((n, i) => `<option value="${i}" ${i == cfg.day ? 'selected' : ''}>${n}</option>`).join('')}</select></label><label>Start time<input id="s-time" type="time" required value="${esc(cfg.time)}"></label><label>Measure ramp rate from<input id="s-ramp" type="date" required max="${ymd(Date.now() - DAY)}" min="${ymd(Date.now() - 363 * DAY)}" value="${esc(cfg.rampFrom)}"></label><button class="cta">Save</button></form>
+  d.innerHTML = `<div class="dh"><h2>Settings</h2><button data-close>Close</button></div><form id="sf"><label>Threshold Power goal, W<input id="s-goal" type="number" inputmode="numeric" min="50" max="600" required value="${esc(cfg.goal)}"></label><label>Show loop rides with a best 50 min over, W<input id="s-np" type="number" inputmode="numeric" min="0" max="600" required value="${esc(cfg.minNP)}"></label><label>Group ride name<input id="s-ride" required maxlength="40" value="${esc(cfg.ride)}"></label><label>Day<select id="s-day">${DAYS.map((n, i) => `<option value="${i}" ${i == cfg.day ? 'selected' : ''}>${n}</option>`).join('')}</select></label><label>Start time<input id="s-time" type="time" required value="${esc(cfg.time)}"></label><label>Measure ramp rate from<input id="s-ramp" type="date" required max="${ymd(Date.now() - DAY)}" min="${ymd(Date.now() - 363 * DAY)}" value="${esc(cfg.rampFrom)}"></label><button class="cta">Save</button></form>
     ${demo ? '' : '<p class="mute" style="margin-top:20px">Your sign-in and last loaded data are kept in this browser only.</p><button id="off">Disconnect and clear this phone</button>'}
     <details><summary>Data check</summary><p class="mute">The field names Xert returned, without your values. Useful if something shows as a dash.</p><div class="scroll" style="overflow-wrap:anywhere;font-size:13px">${Object.entries(seen).map(([k, v]) => `<p><b>${esc(k)}</b><br>${esc(shape(v))}</p>`).join('')}</div></details>`;
   d.showModal();
-  $('#sf').onsubmit = e => { e.preventDefault(); Object.assign(cfg, { goal: +$('#s-goal').value, ride: $('#s-ride').value.trim() || DEFAULTS.ride, day: +$('#s-day').value, time: $('#s-time').value, rampFrom: $('#s-ramp').value }); store.set('cfg', cfg); d.close(); if (nextRide() !== data?.rideAt || rampStart() !== data?.ramp?.start) load(); else render(); };
+  $('#sf').onsubmit = e => { e.preventDefault(); Object.assign(cfg, { goal: +$('#s-goal').value, ride: $('#s-ride').value.trim() || DEFAULTS.ride, day: +$('#s-day').value, time: $('#s-time').value, rampFrom: $('#s-ramp').value, minNP: +$('#s-np').value }); store.set('cfg', cfg); d.close(); if (nextRide() !== data?.rideAt || rampStart() !== data?.ramp?.start) load(); else render(); };
   if (!demo) $('#off').onclick = async () => {
     const t = store.get('tok'); ['tok', 'cache', 'pkce', 'shoot', 'loop'].forEach(store.del); shootFor = null; d.close();
     if (t) fetch(HOST + 'revoke', { method: 'POST', body: new URLSearchParams({ token: t.r || t.a, client_id: CLIENT_ID }) }).catch(() => {});
@@ -524,7 +529,7 @@ function settings() {
   };
 }
 document.addEventListener('click', e => {
-  const b = e.target.closest('button'); if (!b) { if (e.target.matches('dialog')) e.target.close(); return; }
+  const b = e.target.closest('button'), tr = e.target.closest('[data-open]'); if (tr) { openRide(tr.dataset.open); return; } if (!b) { if (e.target.matches('dialog')) e.target.close(); return; }
   if (b.dataset.tab) { ui.tab = b.dataset.tab; store.set('tab', ui.tab); render(); scrollTo(0, 0); }
   else if ('close' in b.dataset) b.closest('dialog').close();
   else if (b.dataset.ride) openRide(b.dataset.ride);

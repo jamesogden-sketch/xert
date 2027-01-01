@@ -79,7 +79,7 @@ dialog{border:0;padding:16px;width:100%;max-width:880px;max-height:94dvh;margin:
 // ---------- Settings you may want to change ----------
 const CLIENT_ID = 'xa_34fc5456d534026657d19703e006a3ef';
 const SCOPE = 'training:read activities:read';           // read-only
-const DEFAULTS = { goal: 320, ride: 'Saturday Shoot Out', day: 6, time: '07:00', rampFrom: '2026-12-12', minNP: 240 };
+const DEFAULTS = { goal: 320, ride: 'Saturday Shoot Out', day: 6, time: '07:00', rampFrom: '2026-12-12', minNP: 270 };
 // The Shoot Out loop. Its start, finish and the corner the short cut misses are read from
 // one of the rider's own rides in Xert (seconds into that ride), so no locations sit in this file.
 const LOOP = { name: 'Inverloch/Wonny/Cape loop', day: '2026-11-21', start: 630, finish: 4152, via: 2622 };
@@ -95,6 +95,7 @@ const store = {
   del(k) { delete mem[k]; try { localStorage.removeItem('xp.' + k); } catch {} }
 };
 const cfg = { ...DEFAULTS, ...store.get('cfg', {}) };
+if (!cfg.np270) { cfg.minNP = DEFAULTS.minNP; cfg.np270 = true; store.set('cfg', cfg); }   // moves a saved 240 W cut-off to 270 once
 if (cfg.ride === 'War Ride') cfg.ride = DEFAULTS.ride;   // the ride's earlier label
 const REDIRECT = location.origin + location.pathname.replace(/index\.html$/, '');
 const local = ['localhost', '127.0.0.1'].includes(location.hostname);
@@ -319,7 +320,7 @@ async function readShoots() {        // one ride at a time, paced: Xert allows 6
 function drawShoots() {
   const box = $('#shoot'); if (!box || !data) return;
   const all = shootLoad(), A = r => all[r.path], may = data.rides.filter(mayLoop), read = may.filter(A).length, kg = num(data.info?.weight), min = +cfg.minNP;
-  const hard = may.filter(r => A(r)?.loop && A(r).np50 > min), list = hard.filter(r => ui.route === 'all' || A(r).loop.full === (ui.route === 'full'));
+  const hard = may.filter(r => A(r)?.loop && Math.round(A(r).np50) > min), list = hard.filter(r => ui.route === 'all' || A(r).loop.full === (ui.route === 'full'));
   const fastest = full => hard.filter(r => A(r).loop.full === full).sort((a, b) => A(a).loop.secs - A(b).loop.secs)[0], qf = fastest(true), qs = fastest(false), top = [...hard].sort((a, b) => A(b).np50 - A(a).np50)[0];
   const last = hard[0], L = last && A(last), same = last && hard.find(r => r !== last && A(r).loop.full === L.loop.full), day = t => when(t, { weekday: 'short', day: 'numeric', month: 'short', ...(old(t) ? { year: 'numeric' } : {}) }), gap = same && L.loop.secs - A(same).loop.secs;
   $('#hero').innerHTML = `<h1>Latest hard loop</h1><div class="big">${f(L?.np50)}<small> W</small></div><p>${last ? 'Best 50 min, normalised. ' + day(last.t) + (kg ? ', ' + f(L.np50 / kg, 2) + ' W/kg' : '') : read < may.length || yearBusy ? 'Reading your rides' : 'No loop rides over ' + f(min) + ' W yet.'}</p>

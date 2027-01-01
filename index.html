@@ -82,6 +82,7 @@ const DEFAULTS = { goal: 320, ride: 'Saturday Shoot Out', day: 6, time: '07:00',
 // The Shoot Out loop. Its start, finish and the corner the short cut misses are read from
 // one of the rider's own rides in Xert (seconds into that ride), so no locations sit in this file.
 const LOOP = { name: 'Inverloch/Wonny/Cape loop', day: '2026-11-21', start: 630, finish: 4152, via: 2622 };
+const BLOCKS = 20;                                       // most history to load, in 28-day blocks: 18 months
 // -----------------------------------------------------
 const HOST = 'https://www.xertonline.com/oauth/';
 const $ = s => document.querySelector(s);
@@ -103,6 +104,8 @@ const f = (v, d = 0, u = '') => num(v) === null ? '–' : (+v).toLocaleString(un
 const sign = (v, d = 0, u = '') => num(v) === null ? '–' : ((v = +(+v).toFixed(d)) > 0 ? '+' : v < 0 ? '−' : '') + f(Math.abs(v), d, u);
 const when = (t, o) => new Date(t).toLocaleString(undefined, o);
 const dm = t => when(t, { day: 'numeric', month: 'short' });
+const old = t => Date.now() - t > 330 * DAY;              // old enough to need its year
+const dmo = t => when(t, { day: 'numeric', month: 'short', ...(old(t) ? { year: 'numeric' } : {}) });
 const dmy = t => when(t, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
 const hm = s => { if (num(s) === null) return '–'; const m = Math.round(s / 60); return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + String(m % 60).padStart(2, '0'); };
 const iso = t => new Date(t).toISOString().slice(0, 19) + 'Z';
@@ -164,7 +167,7 @@ async function api(path, params = {}, tries = 0, bad) {
     if (w <= 30) { await new Promise(s => setTimeout(s, w * 1000)); return api(path, params, tries + 1); }
   }
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(Error(j.message || j.error || 'Xert returned ' + r.status), { status: r.status });
+  if (!r.ok) throw Object.assign(Error(j.message || j.error || 'Xert returned ' + r.status), { status: r.status, wait: +r.headers.get('Retry-After') || 0 });
   return j;
 }
 
@@ -218,7 +221,7 @@ async function load() {
   if (bad.length === res.length && old) { fail('Couldn\'t reach Xert, so this is your last saved data.'); render(); return; }
   const since = Math.min(Date.now() - 84 * DAY, old?.since || Infinity);
   data = {
-    demo, at: bad.length === res.length ? 0 : Date.now(), since, blocks: Math.max(3, Math.min(13, Math.floor((Date.now() - since) / (28 * DAY) + .01))), rideAt: at,
+    demo, at: bad.length === res.length ? 0 : Date.now(), since, blocks: Math.max(3, Math.min(BLOCKS, Math.floor((Date.now() - since) / (28 * DAY) + .01))), rideAt: at,
     info: v(0) || old?.info || null, status: v(1) || old?.status || null,
     hist: v(2) ? listIn(v(2)).map(point).filter(p => p.t).sort((a, b) => a.t - b.t) : old?.hist || [],
     ramp: { start: tS, s: pS, t28, m: p28 },
@@ -264,7 +267,7 @@ function analyse(st, res, seg) {
 //</analysis>
 const clockOf = v => num(v) === null ? '–' : Math.floor(v / 60) + ':' + String(Math.round(v % 60)).padStart(2, '0');
 const shootKey = () => demo ? 'shoot.demo' : 'shoot';
-let shoots = {}, shootFor = null, shootBusy = false, shootErr = '';
+let shoots = {}, shootFor = null, shootBusy = false, shootErr = '', shootAgain = 0;
 const shootLoad = () => { if (shootFor !== demo) { shootFor = demo; shoots = demo ? {} : store.get('shoot', {}); } return shoots; };
 async function getLoop() {
   if (demo) return DEMO_LOOP;
@@ -289,7 +292,10 @@ async function readShoots() {        // one ride at a time, paced: Xert allows 6
       if (ui.tab === 'group') drawShoots();
       if (!mode) await new Promise(k => setTimeout(k, 700));
     }
-  } catch (e) { shootErr = e.message; }
+  } catch (e) {
+    shootErr = 'Stopped reading rides: ' + e.message + '. Tap Refresh to carry on.';
+    if (e.status === 429) { const w = Math.min(3600, Math.max(60, e.wait || 600)) * 1000; shootErr = 'Xert limits how many rides can be read an hour. This carries on by itself at about ' + when(Date.now() + w, { hour: 'numeric', minute: '2-digit' }) + ' if the page is open, or next time you open it.'; clearTimeout(shootAgain); shootAgain = setTimeout(readShoots, w); }
+  }
   shootBusy = false; if (demo !== mode) readShoots(); else if (ui.tab === 'group') drawShoots();
 }
 function drawShoots() {
@@ -297,18 +303,18 @@ function drawShoots() {
   const all = shootLoad(), A = r => all[r.path], may = data.rides.filter(mayLoop), read = may.filter(A).length, kg = num(data.info?.weight), min = +cfg.minNP;
   const hard = may.filter(r => A(r)?.loop && A(r).np50 > min), list = hard.filter(r => ui.route === 'all' || A(r).loop.full === (ui.route === 'full'));
   const fastest = full => hard.filter(r => A(r).loop.full === full).sort((a, b) => A(a).loop.secs - A(b).loop.secs)[0], qf = fastest(true), qs = fastest(false), top = [...hard].sort((a, b) => A(b).np50 - A(a).np50)[0];
-  const last = hard[0], L = last && A(last), same = last && hard.find(r => r !== last && A(r).loop.full === L.loop.full), day = t => when(t, { weekday: 'short', day: 'numeric', month: 'short' }), gap = same && L.loop.secs - A(same).loop.secs;
+  const last = hard[0], L = last && A(last), same = last && hard.find(r => r !== last && A(r).loop.full === L.loop.full), day = t => when(t, { weekday: 'short', day: 'numeric', month: 'short', ...(old(t) ? { year: '2-digit' } : {}) }), gap = same && L.loop.secs - A(same).loop.secs;
   box.innerHTML = `<h2>Hard loop rides</h2><p>Any day, on either loop, with a best 50 min over ${f(min)} W.</p>
-    ${last ? `<div class="stats">${stat(f(L.np50, 0, ' W'), 'Latest best 50 min, normalised', day(last.t) + (kg ? ', ' + f(L.np50 / kg, 2) + ' W/kg' : ''))}${stat(clockOf(L.loop.secs), 'Latest ' + (L.loop.full ? 'full loop' : 'short cut'), same ? (gap ? clockOf(Math.abs(gap)) + (gap < 0 ? ' faster' : ' slower') : 'Same') + ' than ' + day(same.t) : '')}${stat(f(A(top).np50, 0, ' W'), 'Highest 50 min', day(top.t))}${stat(f(hard.length), hard.length === 1 ? 'Ride over ' + f(min) + ' W' : 'Rides over ' + f(min) + ' W', 'Since ' + dm(Date.now() - data.blocks * 28 * DAY))}${stat(clockOf(qf && A(qf).loop.secs), 'Fastest full loop', qf ? day(qf.t) : 'None yet')}${stat(clockOf(qs && A(qs).loop.secs), 'Fastest short cut', qs ? day(qs.t) : 'None yet')}</div>
+    ${last ? `<div class="stats">${stat(f(L.np50, 0, ' W'), 'Latest best 50 min, normalised', day(last.t) + (kg ? ', ' + f(L.np50 / kg, 2) + ' W/kg' : ''))}${stat(clockOf(L.loop.secs), 'Latest ' + (L.loop.full ? 'full loop' : 'short cut'), same ? (gap ? clockOf(Math.abs(gap)) + (gap < 0 ? ' faster' : ' slower') : 'Same') + ' than ' + day(same.t) : '')}${stat(f(A(top).np50, 0, ' W'), 'Highest 50 min', day(top.t))}${stat(f(hard.length), hard.length === 1 ? 'Ride over ' + f(min) + ' W' : 'Rides over ' + f(min) + ' W', 'Since ' + dmo(Date.now() - data.blocks * 28 * DAY))}${stat(clockOf(qf && A(qf).loop.secs), 'Fastest full loop', qf ? day(qf.t) : 'None yet')}${stat(clockOf(qs && A(qs).loop.secs), 'Fastest short cut', qs ? day(qs.t) : 'None yet')}</div>
     ${picks('route', [['all', 'Both loops'], ['full', 'Full loop'], ['short', 'Short cut']], ui.route)}
     ${list.length > 1 ? '<div id="c3" data-label="Best 50 minute normalised power for each loop ride"></div><p class="mute">Best 50 min normalised power, ride by ride.</p>' : ''}
     ${list.length ? `<div class="scroll" style="margin-top:8px;max-height:440px"><table><thead><tr><th>Date</th><th>50 min</th>${ui.route === 'short' ? '' : '<th>Full loop</th>'}${ui.route === 'full' ? '' : '<th>Short cut</th>'}<th>XSS</th></tr></thead><tbody>${list.map(r => { const l = A(r).loop, c = clockOf(l.secs); return `<tr data-open="${esc(r.path)}"><td>${day(r.t)}</td><td>${f(A(r).np50, 0, ' W')}</td>${ui.route === 'short' ? '' : `<td>${l.full ? c : '–'}</td>`}${ui.route === 'full' ? '' : `<td>${l.full ? '–' : c}</td>`}<td>${f(r.xss?.total)}</td></tr>`; }).join('')}</tbody></table></div>` : '<p class="mute">None on this loop yet.</p>'}` : read === may.length ? '<p class="mute">None yet. You can lower the cut-off in Settings.</p>' : ''}
-    <p class="mute">${shootErr ? 'Stopped reading rides at ' + read + ' of ' + may.length + ': ' + esc(shootErr) + '. Tap Refresh later to carry on.' : read < may.length ? 'Checking ride ' + (read + 1) + ' of ' + may.length : 'Loop is Strava\'s ' + LOOP.name + ', timed from Xert\'s GPS. The short cut skips Billson St. Tap a ride to open it.'}</p>
-    ${data.blocks < 13 ? '<button id="year">Load the last 12 months</button>' : ''}`;
-  if (last && list.length > 1) { const pts = [...list].reverse().map(r => [r.t, A(r).np50]); lines($('#c3'), { series: [{ name: 'Best 50 min', color: 'var(--low)', pts }], unit: ' W', dots: pts, dotColor: 'var(--low)', dotNote: '', H: 200 }); }
+    <p class="mute">${shootErr ? read + ' of ' + may.length + ' rides checked. ' + esc(shootErr) : read < may.length ? 'Checking ride ' + (read + 1) + ' of ' + may.length : 'Loop is Strava\'s ' + LOOP.name + ', timed from Xert\'s GPS. The short cut skips Billson St. Tap a ride to open it.'}</p>
+    ${data.blocks < BLOCKS ? '<button id="year">Load the last 18 months</button>' : ''}`;
+  if (last && list.length > 1) { const pts = [...list].reverse().map(r => [r.t, A(r).np50]); lines($('#c3'), { series: [{ name: 'Best 50 min', color: 'var(--low)', pts }], unit: ' W', dots: pts, dotColor: 'var(--low)', dotNote: '', xf: dmo, H: 200 }); }
   const y = $('#year'); if (y) y.onclick = async () => {
     y.disabled = true; y.textContent = 'Loading'; const d = data;
-    try { while (d.blocks < 13) { const n = await Promise.all([0, 1, 2].filter(i => d.blocks + i < 13).map(i => rides(d.blocks + i))); if (d !== data) return; d.rides = merge(d.rides, ...n); d.blocks = Math.min(13, d.blocks + 3); d.since = Date.now() - d.blocks * 28 * DAY; } if (!demo) store.set('cache', d); } catch (x) { fail('Couldn\'t load older rides: ' + x.message); }
+    try { while (d.blocks < BLOCKS) { const n = await Promise.all([0, 1, 2].filter(i => d.blocks + i < BLOCKS).map(i => rides(d.blocks + i))); if (d !== data) return; d.rides = merge(d.rides, ...n); d.blocks = Math.min(BLOCKS, d.blocks + 3); d.since = Date.now() - d.blocks * 28 * DAY; } if (!demo) store.set('cache', d); } catch (x) { fail('Couldn\'t load older rides: ' + x.message); }
     drawShoots(); readShoots();
   };
 }
@@ -469,7 +475,7 @@ function ridesView() {
 }
 function fillList() {
   const q = ui.q.trim().toLowerCase(), l = data.rides.filter(r => (ui.filter === 'bt' ? r.bt : ui.filter === 'group' ? isGroup(r) : ui.filter === 'long' ? r.dur >= 7200 : true) && (!q || r.name.toLowerCase().includes(q)));
-  $('#list').innerHTML = l.length ? `<p class="mute">${l.length} since ${dm(Date.now() - data.blocks * 28 * DAY)}</p>` + l.map(row).join('') : '<p class="mute">No rides match.</p>';
+  $('#list').innerHTML = l.length ? `<p class="mute">${l.length} since ${dmo(Date.now() - data.blocks * 28 * DAY)}</p>` + l.map(row).join('') : '<p class="mute">No rides match.</p>';
 }
 function best(p, n) { if (p.length < n) return null; let s = 0, m = 0; for (let i = 0; i < p.length; i++) { s += p[i]; if (i >= n) s -= p[i - n]; if (i >= n - 1) m = Math.max(m, s); } return m / n; }
 let opened = 0;

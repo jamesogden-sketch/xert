@@ -127,6 +127,7 @@ async function finishSignIn() {
   const p = store.get('pkce'); store.del('pkce');
   history.replaceState(null, '', location.pathname);
   if (q.has('error')) throw Error('Xert didn\'t connect: ' + (q.get('error_description') || q.get('error')));
+  if (!p && store.get('tok')) return;            // the same return address opened twice: already signed in
   if (!p || p.state !== q.get('state')) throw Error('That sign-in didn\'t match this browser. Please press Connect again.');
   await tokenCall({ grant_type: 'authorization_code', code: q.get('code'), redirect_uri: REDIRECT, code_verifier: p.verifier });
 }
@@ -166,7 +167,8 @@ async function api(path, params = {}, tries = 0, bad) {
 let demo = true, data = null, seen = {}, busy = false;
 const listIn = j => Array.isArray(j) ? j : Object.values(j || {}).find(Array.isArray) || [];
 const sigOf = s => s ? { ltp: num(s.ltp), ftp: num(s.ftp), hie: num(s.hie) > 1000 ? s.hie / 1000 : num(s.hie), pp: num(s.pp) } : null;
-const load4 = o => o && typeof o === 'object' ? { total: num(o.total), low: num(o.low), high: num(o.high), peak: num(o.peak) } : null;
+const sum3 = o => [o.low, o.high, o.peak].every(x => num(x) !== null) ? +o.low + +o.high + +o.peak : null;   // some answers leave the total out
+const load4 = o => o && typeof o === 'object' ? { total: num(o.total) ?? sum3(o), low: num(o.low), high: num(o.high), peak: num(o.peak) } : null;
 const ride = a => { const s = a.summary || {}; return { path: a.path, name: a.name || 'Untitled ride', desc: a.description || '', type: a.activity_type || '', t: ts(a.start_date), dist: num(a.distance ?? s.distance), climb: num(a.total_elevation_gain), dur: num(s.duration), xss: load4(s.xss), xep: num(s.xep), focus: text(s.focus), diff: num(s.difficulty), sig: sigOf(s.sig), bt: !!s.breakthrough }; };
 const point = p => ({ t: ts(p.date), path: p.path, name: p.name || '', type: p.activity_type || '', planned: !!p.planned, bt: !!p.breakthrough, sig: sigOf(p.signature), tl: load4(p.training_load), rl: load4(p.recovery_load), form: num(p.form) });
 function nextRide() {
@@ -199,11 +201,11 @@ async function load() {
   if (busy) return; busy = true; fail(''); $('#sync').textContent = 'Updating'; $('#refresh').disabled = true;
   const at = nextRide(), old = data && data.demo === demo ? data : null;
   const t28 = Date.now() - 28 * DAY, tS = rampStart(), past = Promise.allSettled([tS < Date.now() && tS > Date.now() - 364 * DAY ? loadAt(tS) : null, loadAt(t28)]);
-  const names = ['profile', 'today\'s targets', 'training status', 'fitness history', 'ride projection', 'rides'];
-  const res = await Promise.allSettled([api('v2/user'), api('v2/training_info'), api('v2/training/status'), getHistory(), getRecovery(at), Promise.all([rides(0), rides(1), rides(2)])]);
+  const names = ['today\'s targets', 'training status', 'fitness history', 'ride projection', 'rides'];
+  const res = await Promise.allSettled([api('v2/training_info'), api('v2/training/status'), getHistory(), getRecovery(at), Promise.all([rides(0), rides(1), rides(2)])]);
   const [pS, p28] = (await past).map(x => x.value || null);
   const v = i => res[i].status === 'fulfilled' ? res[i].value : null;
-  ['v2/user', 'v2/training_info', 'v2/training/status', 'v2/fitness/history', 'training/recovery'].forEach((n, i) => { if (v(i)) seen[n] = v(i); });
+  ['v2/training_info', 'v2/training/status', 'v2/fitness/history', 'training/recovery'].forEach((n, i) => { if (v(i)) seen[n] = v(i); });
   const lost = res.find(r => r.reason?.signedOut || r.reason?.status === 401);
   busy = false; $('#refresh').disabled = false;
   if (lost) { store.del('tok'); store.del('cache'); data = null; demo = true; await load(); banner(); fail('Xert signed this app out. Press Connect to sign in again.'); return; }
@@ -211,10 +213,10 @@ async function load() {
   if (bad.length === res.length && old) { fail('Couldn\'t reach Xert, so this is your last saved data.'); render(); return; }
   data = {
     demo, at: bad.length === res.length ? 0 : Date.now(), blocks: 3, rideAt: at,
-    user: v(0) || old?.user || null, info: v(1) || old?.info || null, status: v(2) || old?.status || null,
-    hist: v(3) ? listIn(v(3)).map(point).filter(p => p.t).sort((a, b) => a.t - b.t) : old?.hist || [],
+    info: v(0) || old?.info || null, status: v(1) || old?.status || null,
+    hist: v(2) ? listIn(v(2)).map(point).filter(p => p.t).sort((a, b) => a.t - b.t) : old?.hist || [],
     ramp: { start: tS, s: pS, t28, m: p28 },
-    rec: v(4) || (old?.rideAt === at ? old.rec : null), rides: v(5) ? merge(...v(5)) : old?.rides || []
+    rec: v(3) || (old?.rideAt === at ? old.rec : null), rides: v(4) ? merge(...v(4)) : old?.rides || []
   };
   if (!demo) store.set('cache', data);
   if (bad.length) fail('Xert didn\'t return: ' + bad.join('; ') + '.');
@@ -296,11 +298,11 @@ const MET = { ftp: ['Threshold Power', ' W', 0], ltp: ['Lower Threshold', ' W', 
 const done = () => data.hist.filter(p => !p.planned && p.t <= Date.now() + DAY);
 const sigPts = () => done().filter(p => p.sig?.ftp);
 const before = (pts, days) => pts.filter(p => p.t <= Date.now() - days * DAY).pop();
-function nowSig() { const p = sigPts(); return sigOf(data.user?.signature) || sigOf(data.info?.signature) || p[p.length - 1]?.sig || {}; }
+function nowSig() { const p = sigPts(); return sigOf(data.info?.signature) || p[p.length - 1]?.sig || {}; }
 
 const left = d => d === null ? '–' : d <= 0 ? 'Recovered' : d < 2 ? (h => h + (h === 1 ? ' hour' : ' hours'))(Math.max(1, Math.round(d * 24))) : Math.round(d) + ' days';
 function recovery() {
-  const st = data.status || {}, rd = st.recovery_days || {}, fr = text(st.freshness ?? data.user?.freshness);
+  const st = data.status || {}, rd = st.recovery_days || {}, fr = text(st.freshness);
   return `<section><h2>Remaining recovery</h2><div class="rec">${SYS.map(([k, n, c]) => `<div style="border-color:${c}"><b>${left(num(rd[k]))}</b><span>${n}</span></div>`).join('')}</div>${fr ? `<p>Training status is <b>${esc(fr)}</b>.${/very tired/i.test(fr) ? ' Rest recommended.' : ''}</p>` : ''}</section>`;
 }
 // If Xert gives no load for that moment, estimate it between the rides either side.
@@ -318,7 +320,7 @@ function rampBox() {
     <p class="mute">How much your daily training load has changed per week, on average.</p></section>`;
 }
 function fitness() {
-  const s = nowSig(), pts = sigPts(), kg = num(data.user?.weight), m28 = before(pts, 28), d28 = m28 && s.ftp ? s.ftp - m28.sig.ftp : null;
+  const s = nowSig(), pts = sigPts(), kg = num(data.info?.weight), m28 = before(pts, 28), d28 = m28 && s.ftp ? s.ftp - m28.sig.ftp : null;
   const low = Math.min(...pts.map(p => p.sig.ftp), s.ftp || Infinity), best = Math.max(...pts.map(p => p.sig.ftp), s.ftp || 0), gap = s.ftp ? cfg.goal - s.ftp : null;
   const pct = s.ftp && cfg.goal > low ? Math.max(2, Math.min(100, (s.ftp - low) / (cfg.goal - low) * 100)) : gap <= 0 ? 100 : 0;
   $('#hero').innerHTML = `<h1>Threshold Power</h1><div class="big">${f(s.ftp)}<small> W</small></div>
@@ -332,7 +334,7 @@ function fitness() {
     ${picks('metric', [['ftp', 'Threshold'], ['ltp', 'Lower'], ['hie', 'HIE'], ['pp', 'Peak']], ui.metric)}
     <div id="c1" data-label="${MET[ui.metric][0]} over time"></div><div class="key"><span><i style="background:var(--alt);border-radius:50%"></i>Breakthrough ride</span></div>
     ${picks('range', [[90, '3 months'], [182, '6 months'], [365, '12 months']], ui.range)}<div id="t1"></div></section>
-  <section><h2>Training load</h2><div class="stats">${stat(f(tl?.total, 1), 'Training load, XSS a day')}${stat(f(rl?.total, 1), 'Recovery load, XSS a day')}${stat(f(num(st.stars ?? data.user?.training_status), 1), 'Stars out of 5', esc(text(st.level)))}${stat(esc(text(st.freshness ?? data.user?.freshness)) || '–', 'Freshness now')}</div>
+  <section><h2>Training load</h2><div class="stats">${stat(f(tl?.total, 1), 'Training load, XSS a day')}${stat(f(rl?.total, 1), 'Recovery load, XSS a day')}${stat(f(num(st.stars), 1), 'Stars out of 5', esc(text(st.level)))}${stat(esc(text(st.freshness)) || '–', 'Freshness now')}</div>
     <div id="c2" data-label="Training load and recovery load over time"></div><div class="key"><span><i style="background:var(--low)"></i>Training load</span><span><i style="background:var(--alt)"></i>Recovery load</span></div>
     <p class="mute">Recovery load above training load means you've recently done more than you're used to.</p><div id="t2"></div></section>
   <section><h2>Load by system</h2><div class="scroll"><table><thead><tr><th>XSS a day</th><th>Low</th><th>High</th><th>Peak</th></tr></thead><tbody>${[['Training', tl], ['Recovery', rl]].map(([n, o]) => `<tr><td>${n}</td>${SYS.map(x => `<td>${f(o?.[x[0]], 1)}</td>`).join('')}</tr>`).join('')}</tbody></table></div><p class="mute">Low is endurance, High is around threshold, Peak is short hard efforts.</p></section>`;
@@ -342,22 +344,23 @@ function fitness() {
   $('#t1').innerHTML = table(['Date', 'TP', 'LTP', 'HIE', 'PP'], [...win].reverse().map(p => [dm(p.t) + (p.bt ? ' ★' : ''), f(p.sig.ftp), f(p.sig.ltp), f(p.sig.hie, 1), f(p.sig.pp)]));
   $('#t2').innerHTML = table(['Date', 'Training', 'Recovery', 'Form'], [...lw].reverse().map(p => [dm(p.t), f(p.tl.total, 1), f(p.rl.total, 1), f(p.form, 1)]));
 }
-function isGroup(r) { const d = new Date(r.t), [h] = cfg.time.split(':').map(Number); return r.name.toLowerCase().includes(cfg.ride.toLowerCase()) || (d.getDay() === +cfg.day && Math.abs(d.getHours() - h) <= 2); }
+function isGroup(r) { const d = new Date(r.t), [h] = cfg.time.split(':').map(Number); return r.name.toLowerCase().includes(cfg.ride.toLowerCase()) || (r.dur >= 1800 && !/^zwift/i.test(r.name) && d.getDay() === +cfg.day && Math.abs(d.getHours() - h) <= 2); }
 function group() {
   const at = nextRide(), rec = data.rideAt === at ? data.rec : null, st = data.status || {}, hrs = (at - Date.now()) / 36e5, day = DAYS[cfg.day];
   const tl = load4(rec?.model?.training_load), rl = load4(rec?.model?.recovery_load), fr = text(rec?.freshness);
-  const plan = data.hist.filter(p => p.planned && p.t >= new Date().setHours(0, 0, 0, 0) && p.t < at - 36e5 && ymd(p.t) !== ymd(at));
+  const rodeToday = data.rides.some(r => ymd(r.t) === ymd(Date.now()));   // today's session is done once you've ridden
+  const plan = data.hist.filter(p => p.planned && !(rodeToday && ymd(p.t) === ymd(Date.now())) && p.t >= new Date().setHours(0, 0, 0, 0) && p.t < at - 36e5 && ymd(p.t) !== ymd(at));
   $('#hero').innerHTML = `<h1>${esc(cfg.ride)}, ${when(at, { weekday: 'long', day: 'numeric', month: 'short' })}</h1><div class="big word">${esc(fr) || 'No projection'}</div>
     <p>${fr ? 'Xert\'s projected freshness for ' + when(at, { hour: 'numeric', minute: '2-digit' }) + '. Riding more before then will change it.' : 'Xert didn\'t return a projection for this ride.'}</p>
-    <div class="stats">${stat(hrs < 48 ? f(hrs) + ' h' : f(hrs / 24, 1) + ' d', 'Until the ride')}${stat(esc(text(st.freshness ?? data.user?.freshness)) || '–', 'Freshness now')}${stat(tl && rl ? sign(tl.total - rl.total, 1) : '–', 'Training minus recovery load on the day')}${stat(f(plan.length), 'Planned sessions before it')}</div>`;
+    <div class="stats">${stat(hrs < 48 ? f(hrs) + ' h' : f(hrs / 24, 1) + ' d', 'Until the ride')}${stat(esc(text(st.freshness)) || '–', 'Freshness now')}${stat(tl && rl ? sign(tl.total - rl.total, 1) : '–', 'Training minus recovery load on the day')}${stat(f(plan.length), 'Planned sessions before it')}</div>`;
   const list = data.rides.filter(isGroup), byPath = new Map(data.hist.map(p => [p.path, p])), rd = st.recovery_days || {}, info = data.info || {}, tx = load4(info.target_xss);
   $('#main').innerHTML = `
   ${recovery()}<section><h2>Recovered in time?</h2>${SYS.map(([k, n, c]) => { const d = num(rd[k]), ok = Date.now() + d * DAY <= at; return `<div class="sys"><span><i class="dot" style="background:${c}"></i>${n}, ${{ low: 'endurance', high: 'around threshold', peak: 'short hard efforts' }[k]}</span><span>${d === null ? 'Not known' : d <= 0 ? 'Recovered now' : ok ? '✓ Before the ride' : '✕ Not by the ride'}</span><span class="mute">${d > 0 ? 'Ready ' + when(Date.now() + d * DAY, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric' }) : ''}</span></div>`; }).join('')}<p class="mute">Anything you ride between now and then pushes these back.</p></section>
-  <section><h2>Before ${day}</h2>${tx ? `<p>Xert's target today: <b>${f(tx.total)} XSS</b> (Low ${f(tx.low)}, High ${f(tx.high, 1)}, Peak ${f(tx.peak, 1)})</p>` : ''}${info.wotd?.name ? `<p>Suggested workout: <b>${esc(info.wotd.name)}</b></p>` : ''}
+  <section><h2>Before ${day}</h2>${tx ? `<p>Left in Xert's target today: <b>${f(tx.total)} XSS</b> (Low ${f(tx.low)}, High ${f(tx.high, 1)}, Peak ${f(tx.peak, 1)})</p>` : ''}${info.wotd?.name ? `<p>Suggested workout: <b>${esc(info.wotd.name)}</b></p>` : ''}
     ${plan.length ? plan.map(p => `<div class="sys"><span>${esc(p.name || 'Planned session')}</span><span>${when(p.t, { weekday: 'short', day: 'numeric', month: 'short' })}</span></div>`).join('') : '<p class="mute">Nothing planned in Xert before the ride.</p>'}</section>
   <section><h2>Your recent ${esc(cfg.ride)}s</h2>${list.length ? `<div id="c3" data-label="XSS for each group ride"></div>${KEY}
     ${table(['Date', 'Time', 'XSS', 'High', 'Peak', 'XEP', 'Form'], list.map(r => [dm(r.t), hm(r.dur), f(r.xss?.total), f(r.xss?.high, 1), f(r.xss?.peak, 1), f(r.xep), f(byPath.get(r.path)?.form, 1)]), 'Compare them side by side')}${list.map(row).join('')}`
-    : `<p class="mute">No rides matched "${esc(cfg.ride)}" or a ${day} start near ${esc(cfg.time)}. You can change those in Settings.</p>`}</section>`;
+    : `<p class="mute">No rides matched "${esc(cfg.ride)}" or a ${day} start near ${esc(cfg.time)}. Rides under 30 minutes and Zwift rides don't count. You can change those in Settings.</p>`}</section>`;
   if (list.length) stacks($('#c3'), list.slice(0, 16).reverse().map(r => ({ label: dm(r.t), full: dmy(r.t), v: r.xss || {} })));
 }
 const row = r => `<button class="ride" data-ride="${esc(r.path)}"><b>${esc(r.name)} ${r.bt ? '<span class="tag">Breakthrough</span>' : ''}</b><span class="n">${f(r.xss?.total)} XSS</span><span class="mute">${dmy(r.t)}</span><span class="mute r">${hm(r.dur)}</span></button>`;
@@ -469,8 +472,7 @@ function make() {
 }
 async function sample(path, q) {
   const m = made || make(), sig = { ltp: m.tp * .79, ftp: m.tp, hie: 21 + m.tp / 60, pp: 1020 + m.tp / 2 }, L = v => ({ total: v, low: v * .94, high: v * .05, peak: v * .01 });
-  if (path === 'v2/user') return { name: 'Sample rider', weight: 78, sport: 'Cycling', signature: sig, freshness: 'Very tired', training_status: 3 };
-  if (path === 'v2/training_info') return { signature: sig, target_xss: { total: 74, low: 70, high: 3.4, peak: .6 }, wotd: { type: 'forecast', name: 'Endurance 75 min' } };
+  if (path === 'v2/training_info') return { weight: 78, signature: sig, target_xss: { total: 74, low: 70, high: 3.4, peak: .6 }, wotd: { type: 'forecast', name: 'Endurance 75 min' } };
   if (path === 'v2/training/status') return { stars: 3, level: 'Competitive', freshness: 'Very tired', training_load: L(m.tl), recovery_load: L(m.rl), recovery_days: { low: 26 / 24, high: 5.1, peak: 4.9 } };
   if (path === 'v2/fitness/history') return { points: m.h };
   if (path.endsWith('recovery') && ts(q.at) < Date.now()) return { model: { training_load: L(m.tl - (Date.now() - ts(q.at)) / DAY * .3) } };

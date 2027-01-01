@@ -233,6 +233,23 @@ async function load() {
   render();
 }
 
+// ---------- Ride traces, kept on this device ----------
+// Saved without locations. The tag changes if Xert re-analyses the ride, and then it is fetched again.
+const disk = (mode, run) => new Promise(done => {
+  try {
+    const o = indexedDB.open('xp-rides', 1);
+    o.onupgradeneeded = () => o.result.createObjectStore('rides'); o.onerror = () => done(null);
+    o.onsuccess = () => { const db = o.result; try { const t = db.transaction('rides', mode), q = run(t.objectStore('rides')); t.oncomplete = () => { db.close(); done(q.result ?? null); }; t.onerror = t.onabort = () => { db.close(); done(null); }; } catch { db.close(); done(null); } };
+  } catch { done(null); }
+});
+const tagOf = r => [r.xss?.total, r.sig?.ftp, r.sig?.hie, r.sig?.pp].map(v => num(v) === null ? '' : (+v).toFixed(1)).join('|');
+const whole = a => Array.isArray(a) ? a.map(v => num(v) === null ? null : Math.round(v)) : undefined;
+function keepTrace(r, j) { const s = j.streams || {}; if (!demo) return disk('readwrite', o => o.put({ tag: tagOf(r), resolution: j.resolution, streams: { time: whole(s.time), power: whole(s.power), mpa: whole(s.mpa), hr: whole(s.hr) } }, r.path)); }
+async function trace(r) {
+  const had = demo ? null : await disk('readonly', o => o.get(r.path)); if (had && had.tag === tagOf(r)) return had;
+  const j = await api('v2/activity/' + encodeURIComponent(r.path), { include_session_data: 1 }); seen['v2/activity/{ride}'] = j; keepTrace(r, j); return j;
+}
+
 // ---------- Loop rides ----------
 //<analysis>
 const metres = (a, b) => { const k = Math.PI / 180; return 6371000 * Math.hypot((b[1] - a[1]) * k * Math.cos(a[0] * k), (b[0] - a[0]) * k); };
@@ -289,7 +306,7 @@ async function readShoots() {        // one ride at a time, paced: Xert allows 6
       const r = data && demo === mode && data.rides.filter(mayLoop).find(x => !(x.path in all)); if (!r) break;
       seg ??= (await getLoop()) || false;
       const j = await api('v2/activity/' + encodeURIComponent(r.path), { include_session_data: 1 }); if (demo !== mode) break;
-      all[r.path] = analyse(j.streams || {}, num(j.resolution) || 1, seg); if (!mode) store.set('shoot', all);
+      all[r.path] = analyse(j.streams || {}, num(j.resolution) || 1, seg); if (!mode) { store.set('shoot', all); keepTrace(r, j); }
       if (ui.tab === 'loops') drawShoots();
       if (!mode) await new Promise(k => setTimeout(k, 1100));
     }
@@ -506,10 +523,10 @@ async function openRide(path) {
   d.showModal(); d.scrollTop = 0;
   const box = d.querySelector('#streams');
   try {
-    const j = await api('v2/activity/' + encodeURIComponent(path), { include_session_data: 1 }); seen['v2/activity/{ride}'] = j; if (id !== opened || !d.open) return;
+    const j = await trace(r); if (id !== opened || !d.open) return;
     const s = j.streams || {}, arr = k => Array.isArray(s[k]) && s[k].some(v => num(v) !== null) ? s[k] : null, pw = arr('power'), mpa = arr('mpa'), hr = arr('hr'), res = num(j.resolution ?? s.resolution) || 1;
     if (!pw && !hr) { box.innerHTML = '<p class="mute">Xert has no power or heart rate trace for this ride.</p>'; return; }
-    const an = analyse(s, res, demo ? DEMO_LOOP : store.get('loop'));
+    const an = shootLoad()[path] || analyse(s, res, demo ? DEMO_LOOP : store.get('loop'));
     const ref = pw || hr, tm = arr('time'), n = ref.length, step = Math.max(1, Math.ceil(n / 360)), p = pw?.map(v => num(v) || 0);
     const t0 = tm ? num(tm[0]) : 0, X = i => tm && num(tm[i]) !== null ? tm[i] - t0 : i * res;
     const red = (a, fn) => { const o = []; for (let i = 0; i < n; i += step) { const c = a.slice(i, i + step).map(num).filter(v => v !== null); if (c.length) o.push([X(i), fn(c)]); } return o; };
@@ -547,7 +564,7 @@ function settings() {
   d.showModal();
   $('#sf').onsubmit = e => { e.preventDefault(); Object.assign(cfg, { goal: +$('#s-goal').value, ride: $('#s-ride').value.trim() || DEFAULTS.ride, day: +$('#s-day').value, time: $('#s-time').value, rampFrom: $('#s-ramp').value, minNP: +$('#s-np').value }); store.set('cfg', cfg); d.close(); if (nextRide() !== data?.rideAt || rampStart() !== data?.ramp?.start) load(); else render(); };
   if (!demo) $('#off').onclick = async () => {
-    const t = store.get('tok'); ['tok', 'cache', 'pkce', 'shoot', 'loop'].forEach(store.del); shootFor = null; d.close();
+    const t = store.get('tok'); ['tok', 'cache', 'pkce', 'shoot', 'loop'].forEach(store.del); shootFor = null; disk('readwrite', o => o.clear()); d.close();
     if (t) fetch(HOST + 'revoke', { method: 'POST', body: new URLSearchParams({ token: t.r || t.a, client_id: CLIENT_ID }) }).catch(() => {});
     seen = {}; data = null; demo = true; banner(); load();
   };
@@ -600,6 +617,7 @@ async function sample(path, q) {
   let msg = ''; const took = takeRides();
   if (canConnect) { try { await finishSignIn(); } catch (e) { msg = e.message; } demo = !store.get('tok'); }
   banner();
+  if (!demo) navigator.storage?.persist?.().catch(() => {});   // ask the browser not to clear saved rides
   if (!demo) { data = store.get('cache'); if (data) render(); }
   await load(); if (msg) fail(msg);
   if (took) { $('#sync').textContent = 'Added ' + took + ' checked rides'; if (demo) fail('Your ' + took + ' checked rides are saved here. Connect to Xert to see them.'); }

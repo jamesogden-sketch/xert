@@ -46,6 +46,7 @@ tr[data-open]{cursor:pointer}
 .ride .mute{grid-column:1}.ride .mute.r{grid-column:2;text-align:right}
 .tag{display:inline-block;background:var(--hi);color:#14161c;border-radius:4px;padding:0 6px;font-size:13px;font-weight:600}
 .rec{display:grid;grid-template-columns:1.35fr 1fr 1fr;gap:8px;margin:14px 0 8px}.rec div{background:var(--soft);border-radius:8px;padding:12px 6px;text-align:center;border-bottom:5px solid}.rec b{display:block;white-space:nowrap;font:700 24px/1.1 "Barlow Condensed","Arial Narrow",sans-serif}.rec span{font-size:15px}
+.rec small{display:block;color:var(--mute);font-size:13px}.next{border-left:0;background:var(--soft);border-radius:8px;padding:12px 14px;margin-top:10px}.next p{margin:4px 0 0}.track{background:var(--line)}.track i{background:var(--link)}summary h2{font-size:26px;color:var(--ink)}
 .ramp{grid-template-columns:repeat(2,minmax(0,1fr))!important}
 .sys{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;padding:12px 0;border-bottom:1px solid var(--line)}.sys span:nth-child(2){font-weight:600;text-align:right}
 input,select{width:100%;min-height:44px;border:1px solid var(--mute);border-radius:8px;background:var(--bg);padding:0 12px}label{display:block;margin:12px 0;font-size:14px}
@@ -69,7 +70,7 @@ dialog{border:0;padding:16px;width:100%;max-width:880px;max-height:94dvh;margin:
 </div></header>
 <main class="wrap" id="main"></main>
 <nav role="tablist" aria-label="Views">
-  <button role="tab" data-tab="fitness">Fitness</button><button role="tab" data-tab="group" id="grouptab">Saturday</button><button role="tab" data-tab="rides">Rides</button>
+  <button role="tab" data-tab="today">Today</button><button role="tab" data-tab="loops">Loops</button><button role="tab" data-tab="rides">Rides</button>
 </nav>
 <dialog id="ridedlg"></dialog>
 <dialog id="setdlg"></dialog>
@@ -102,7 +103,7 @@ const DAY = 864e5, DAYS = ['Sunday','Monday','Tuesday','Wednesday','Thursday','F
 const num = v => v === null || v === undefined || v === '' || !isFinite(v) ? null : +v;
 const f = (v, d = 0, u = '') => num(v) === null ? '–' : (+v).toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d }) + u;
 const sign = (v, d = 0, u = '') => num(v) === null ? '–' : ((v = +(+v).toFixed(d)) > 0 ? '+' : v < 0 ? '−' : '') + f(Math.abs(v), d, u);
-const when = (t, o) => new Date(t).toLocaleString(undefined, o);
+const when = (t, o) => new Date(t).toLocaleString('en-AU', o).replace(/^(\w{3}),/, '$1');
 const dm = t => when(t, { day: 'numeric', month: 'short' });
 const old = t => Date.now() - t > 330 * DAY;              // old enough to need its year
 const dmo = t => when(t, { day: 'numeric', month: 'short', ...(old(t) ? { year: 'numeric' } : {}) });
@@ -216,7 +217,7 @@ async function load() {
   ['v2/training_info', 'v2/training/status', 'v2/fitness/history', 'training/recovery'].forEach((n, i) => { if (v(i)) seen[n] = v(i); });
   const lost = res.find(r => r.reason?.signedOut || r.reason?.status === 401);
   busy = false; $('#refresh').disabled = false;
-  if (lost) { ['tok', 'cache', 'shoot', 'loop'].forEach(store.del); shootFor = null; data = null; demo = true; await load(); banner(); fail('Xert signed this app out. Press Connect to sign in again.'); return; }
+  if (lost) { ['tok', 'cache'].forEach(store.del); data = null; demo = true; await load(); banner(); fail('Xert signed this app out. Press Connect to sign in again.'); return; }
   const bad = res.map((r, i) => r.status === 'rejected' ? names[i] + ' (' + r.reason.message + ')' : '').filter(Boolean);
   if (bad.length === res.length && old) { fail('Couldn\'t reach Xert, so this is your last saved data.'); render(); return; }
   const since = Math.min(Date.now() - 84 * DAY, old?.since || Infinity);
@@ -289,34 +290,55 @@ async function readShoots() {        // one ride at a time, paced: Xert allows 6
       seg ??= (await getLoop()) || false;
       const j = await api('v2/activity/' + encodeURIComponent(r.path), { include_session_data: 1 }); if (demo !== mode) break;
       all[r.path] = analyse(j.streams || {}, num(j.resolution) || 1, seg); if (!mode) store.set('shoot', all);
-      if (ui.tab === 'group') drawShoots();
-      if (!mode) await new Promise(k => setTimeout(k, 700));
+      if (ui.tab === 'loops') drawShoots();
+      if (!mode) await new Promise(k => setTimeout(k, 1100));
     }
   } catch (e) {
     shootErr = 'Stopped reading rides: ' + e.message + '. Tap Refresh to carry on.';
-    if (e.status === 429) { const w = Math.min(3600, Math.max(60, e.wait || 600)) * 1000; shootErr = 'Xert limits how many rides can be read an hour. This carries on by itself at about ' + when(Date.now() + w, { hour: 'numeric', minute: '2-digit' }) + ' if the page is open, or next time you open it.'; clearTimeout(shootAgain); shootAgain = setTimeout(readShoots, w); }
+    if (e.status === 429) { const w = Math.min(3600, Math.max(60, e.wait || 600)) * 1000; shootErr = 'Xert limits how fast rides can be read. This carries on by itself at about ' + when(Date.now() + w, { hour: 'numeric', minute: '2-digit' }) + ' if the page is open, or next time you open it.'; clearTimeout(shootAgain); shootAgain = setTimeout(readShoots, w); }
   }
-  shootBusy = false; if (demo !== mode) readShoots(); else if (ui.tab === 'group') drawShoots();
+  shootBusy = false; if (demo !== mode) readShoots(); else if (ui.tab === 'loops') drawShoots();
 }
 function drawShoots() {
   const box = $('#shoot'); if (!box || !data) return;
   const all = shootLoad(), A = r => all[r.path], may = data.rides.filter(mayLoop), read = may.filter(A).length, kg = num(data.info?.weight), min = +cfg.minNP;
   const hard = may.filter(r => A(r)?.loop && A(r).np50 > min), list = hard.filter(r => ui.route === 'all' || A(r).loop.full === (ui.route === 'full'));
   const fastest = full => hard.filter(r => A(r).loop.full === full).sort((a, b) => A(a).loop.secs - A(b).loop.secs)[0], qf = fastest(true), qs = fastest(false), top = [...hard].sort((a, b) => A(b).np50 - A(a).np50)[0];
-  const last = hard[0], L = last && A(last), same = last && hard.find(r => r !== last && A(r).loop.full === L.loop.full), day = t => when(t, { weekday: 'short', day: 'numeric', month: 'short', ...(old(t) ? { year: '2-digit' } : {}) }), gap = same && L.loop.secs - A(same).loop.secs;
-  box.innerHTML = `<h2>Hard loop rides</h2><p>Any day, on either loop, with a best 50 min over ${f(min)} W.</p>
-    ${last ? `<div class="stats">${stat(f(L.np50, 0, ' W'), 'Latest best 50 min, normalised', day(last.t) + (kg ? ', ' + f(L.np50 / kg, 2) + ' W/kg' : ''))}${stat(clockOf(L.loop.secs), 'Latest ' + (L.loop.full ? 'full loop' : 'short cut'), same ? (gap ? clockOf(Math.abs(gap)) + (gap < 0 ? ' faster' : ' slower') : 'Same') + ' than ' + day(same.t) : '')}${stat(f(A(top).np50, 0, ' W'), 'Highest 50 min', day(top.t))}${stat(f(hard.length), hard.length === 1 ? 'Ride over ' + f(min) + ' W' : 'Rides over ' + f(min) + ' W', 'Since ' + dmo(Date.now() - data.blocks * 28 * DAY))}${stat(clockOf(qf && A(qf).loop.secs), 'Fastest full loop', qf ? day(qf.t) : 'None yet')}${stat(clockOf(qs && A(qs).loop.secs), 'Fastest short cut', qs ? day(qs.t) : 'None yet')}</div>
-    ${picks('route', [['all', 'Both loops'], ['full', 'Full loop'], ['short', 'Short cut']], ui.route)}
-    ${list.length > 1 ? '<div id="c3" data-label="Best 50 minute normalised power for each loop ride"></div><p class="mute">Best 50 min normalised power, ride by ride.</p>' : ''}
-    ${list.length ? `<div class="scroll" style="margin-top:8px;max-height:440px"><table><thead><tr><th>Date</th><th>50 min</th>${ui.route === 'short' ? '' : '<th>Full loop</th>'}${ui.route === 'full' ? '' : '<th>Short cut</th>'}<th>XSS</th></tr></thead><tbody>${list.map(r => { const l = A(r).loop, c = clockOf(l.secs); return `<tr data-open="${esc(r.path)}"><td>${day(r.t)}</td><td>${f(A(r).np50, 0, ' W')}</td>${ui.route === 'short' ? '' : `<td>${l.full ? c : '–'}</td>`}${ui.route === 'full' ? '' : `<td>${l.full ? '–' : c}</td>`}<td>${f(r.xss?.total)}</td></tr>`; }).join('')}</tbody></table></div>` : '<p class="mute">None on this loop yet.</p>'}` : read === may.length ? '<p class="mute">None yet. You can lower the cut-off in Settings.</p>' : ''}
-    <p class="mute">${shootErr ? read + ' of ' + may.length + ' rides checked. ' + esc(shootErr) : read < may.length ? 'Checking ride ' + (read + 1) + ' of ' + may.length : 'Loop is Strava\'s ' + LOOP.name + ', timed from Xert\'s GPS. The short cut skips Billson St. Tap a ride to open it.'}</p>
-    ${data.blocks < BLOCKS ? '<button id="year">Load the last 18 months</button>' : ''}`;
+  const last = hard[0], L = last && A(last), same = last && hard.find(r => r !== last && A(r).loop.full === L.loop.full), day = t => when(t, { weekday: 'short', day: 'numeric', month: 'short', ...(old(t) ? { year: 'numeric' } : {}) }), gap = same && L.loop.secs - A(same).loop.secs;
+  $('#hero').innerHTML = `<h1>Latest hard loop</h1><div class="big">${f(L?.np50)}<small> W</small></div><p>${last ? 'Best 50 min, normalised. ' + day(last.t) + (kg ? ', ' + f(L.np50 / kg, 2) + ' W/kg' : '') : read < may.length || yearBusy ? 'Reading your rides' : 'No loop rides over ' + f(min) + ' W yet.'}</p>
+    ${last ? `<div class="stats">${stat(clockOf(L.loop.secs), L.loop.full ? 'Full loop' : 'Short cut', same ? (gap ? clockOf(Math.abs(gap)) + (gap < 0 ? ' faster' : ' slower') : 'Same') + ' than ' + day(same.t) : '')}${stat(f(A(top).np50, 0, ' W'), 'Highest 50 min', day(top.t))}${stat(clockOf(qf && A(qf).loop.secs), 'Fastest full loop', qf ? day(qf.t) : 'None yet')}${stat(clockOf(qs && A(qs).loop.secs), 'Fastest short cut', qs ? day(qs.t) : 'None yet')}</div>` : ''}`;
+  box.innerHTML = `<h2>${f(hard.length)} ${hard.length === 1 ? 'ride' : 'rides'} over ${f(min)} W</h2><p class="mute">Since ${dmo(Date.now() - data.blocks * 28 * DAY)}, any day, by best 50 min normalised power.</p>
+    ${last ? `${picks('route', [['all', 'Both loops'], ['full', 'Full loop'], ['short', 'Short cut']], ui.route)}
+    ${list.length > 1 ? '<div id="c3" data-label="Best 50 minute normalised power for each loop ride"></div>' : ''}
+    ${list.length ? `<div class="scroll" style="margin-top:8px;max-height:none"><table><thead><tr><th>Date</th><th>50 min</th>${ui.route === 'all' ? '<th>Loop</th>' : ''}<th>Time</th><th>XSS</th></tr></thead><tbody>${(ui.allLoops ? list : list.slice(0, 15)).map(r => { const l = A(r).loop; return `<tr data-open="${esc(r.path)}"><td>${day(r.t)}</td><td>${f(A(r).np50, 0, ' W')}</td>${ui.route === 'all' ? `<td>${l.full ? 'Full' : 'Short'}</td>` : ''}<td>${clockOf(l.secs)}</td><td>${f(r.xss?.total)}</td></tr>`; }).join('')}</tbody></table></div>${list.length > 15 && !ui.allLoops ? `<button id="allloops" class="cta">Show all ${list.length}</button>` : ''}` : '<p class="mute">None on this loop yet.</p>'}` : read === may.length && !yearBusy ? '<p>You can lower the cut-off in Settings.</p>' : ''}
+    <p class="mute">${yearBusy ? 'Finding rides from the last 18 months' : shootErr ? read + ' of ' + may.length + ' rides checked. ' + esc(shootErr) : read < may.length ? 'Checking ride ' + (read + 1) + ' of ' + may.length : 'Tap a ride to open it. Times include stops. The loop is Strava\'s ' + LOOP.name + '; the short cut skips Billson St.'}</p>
+    ${!demo && read ? `<button id="share">Copy a link for my other device</button><p class="mute" id="sharenote">Carries the ${f(read)} rides already checked, so your phone or computer doesn't have to read them again. The link holds your power and times, so only send it to yourself.</p>` : ''}`;
   if (last && list.length > 1) { const pts = [...list].reverse().map(r => [r.t, A(r).np50]); lines($('#c3'), { series: [{ name: 'Best 50 min', color: 'var(--low)', pts }], unit: ' W', dots: pts, dotColor: 'var(--low)', dotNote: '', xf: dmo, H: 200 }); }
-  const y = $('#year'); if (y) y.onclick = async () => {
-    y.disabled = true; y.textContent = 'Loading'; const d = data;
-    try { while (d.blocks < BLOCKS) { const n = await Promise.all([0, 1, 2].filter(i => d.blocks + i < BLOCKS).map(i => rides(d.blocks + i))); if (d !== data) return; d.rides = merge(d.rides, ...n); d.blocks = Math.min(BLOCKS, d.blocks + 3); d.since = Date.now() - d.blocks * 28 * DAY; } if (!demo) store.set('cache', d); } catch (x) { fail('Couldn\'t load older rides: ' + x.message); }
-    drawShoots(); readShoots();
+  const al = $('#allloops'); if (al) al.onclick = () => { ui.allLoops = true; drawShoots(); };
+  const b = $('#share'); if (b) b.onclick = async () => {
+    const link = REDIRECT + '#rides=' + packRides();
+    try { await navigator.clipboard.writeText(link); b.textContent = 'Copied'; } catch { $('#sharenote').innerHTML = `<input id="sharelink" readonly aria-label="Link" value="${esc(link)}">`; $('#sharelink').select(); }
   };
+}
+// Ride lists back to 18 months are fetched once, then kept. Only new rides are fetched after that.
+let yearBusy = false;
+async function loadYear() {
+  if (yearBusy || !data) return; const d = data; if (d.blocks >= BLOCKS) { readShoots(); return; }
+  yearBusy = true; drawShoots();
+  try { while (d.blocks < BLOCKS) { const n = await Promise.all([0, 1, 2].filter(i => d.blocks + i < BLOCKS).map(i => rides(d.blocks + i))); if (d !== data) break; d.rides = merge(d.rides, ...n); d.blocks = Math.min(BLOCKS, d.blocks + 3); d.since = Date.now() - d.blocks * 28 * DAY; } if (d === data && !demo) store.set('cache', d); } catch (x) { fail('Couldn\'t load older rides: ' + x.message); }
+  yearBusy = false; if (ui.tab === 'loops') drawShoots(); readShoots();
+}
+// Checked rides as short text: id, 50 min power, loop seconds, which loop. No locations.
+const packRides = () => Object.entries(shootLoad()).map(([p, a]) => [encodeURIComponent(p).replace(/[.~]/g, c => '%' + c.charCodeAt(0).toString(16)), a.np50 ? Math.round(a.np50 * 10).toString(36) : '', a.loop ? a.loop.secs.toString(36) : '', a.loop ? +a.loop.full : ''].join('.')).join('~');
+function takeRides() {
+  const m = /^#rides=(.+)$/.exec(location.hash); if (!m) return 0; history.replaceState(null, '', location.pathname);
+  const have = store.get('shoot', {}); let n = 0;
+  for (const e of m[1].split('~').slice(0, 3000)) {
+    const [p, np, secs, full] = e.split('.'), w = parseInt(np, 36) / 10, t = parseInt(secs, 36); let id; try { id = decodeURIComponent(p); } catch { continue; }
+    if (full === undefined || !id || id.length > 80 || id === '__proto__' || id in have) continue;
+    have[id] = { np50: w > 0 && w < 2000 ? w : null, loop: t > 0 && t < 86400 ? { secs: t, full: full === '1' } : null }; n++;
+  }
+  store.set('shoot', have); shootFor = null; ui.tab = 'loops'; store.set('tab', 'loops'); return n;
 }
 
 // ---------- Charts ----------
@@ -389,7 +411,7 @@ const stat = (v, l, s = '') => `<div><b>${v}</b><span>${l}</span>${s ? `<span>${
 const picks = (id, opts, cur) => `<div class="pick" data-pick="${id}">${opts.map(([k, l]) => `<button data-v="${k}" aria-pressed="${k == cur}">${l}</button>`).join('')}</div>`;
 
 // ---------- Views ----------
-const ui = { tab: store.get('tab', 'fitness'), metric: 'ftp', range: 365, filter: 'all', route: 'all', q: '' };
+const ui = { tab: { fitness: 'today', group: 'loops' }[store.get('tab')] || store.get('tab', 'today'), all: false, metric: 'ftp', range: 365, filter: 'all', route: 'all', q: '' };
 const MET = { ftp: ['Threshold Power', ' W', 0], ltp: ['Lower Threshold', ' W', 0], hie: ['High Intensity Energy', ' kJ', 1], pp: ['Peak Power', ' W', 0] };
 const done = () => data.hist.filter(p => !p.planned && p.t <= Date.now() + DAY);
 const sigPts = () => done().filter(p => p.sig?.ftp);
@@ -397,64 +419,60 @@ const before = (pts, days) => pts.filter(p => p.t <= Date.now() - days * DAY).po
 function nowSig() { const p = sigPts(); return sigOf(data.info?.signature) || p[p.length - 1]?.sig || {}; }
 
 const left = d => d === null ? '–' : d <= 0 ? 'Recovered' : d < 2 ? (h => h + (h === 1 ? ' hour' : ' hours'))(Math.max(1, Math.round(d * 24))) : Math.round(d) + ' days';
-function recovery() {
-  const st = data.status || {}, rd = st.recovery_days || {}, fr = text(st.freshness);
-  return `<section><h2>Remaining recovery</h2><div class="rec">${SYS.map(([k, n, c]) => `<div style="border-color:${c}"><b>${left(num(rd[k]))}</b><span>${n}</span></div>`).join('')}</div>${fr ? `<p>Training status is <b>${esc(fr)}</b>.${/very tired/i.test(fr) ? ' Rest recommended.' : ''}</p>` : ''}</section>`;
-}
 // If Xert gives no load for that moment, estimate it between the rides either side.
 function histLoad(t) {
   const l = done().filter(p => p.tl?.total != null), a = l.filter(p => p.t <= t).pop(), b = l.find(p => p.t > t); if (!a || !b) return null;
   const k = (t - a.t) / (b.t - a.t), o = {}; for (const x of ['total', 'low', 'high', 'peak']) o[x] = a.tl[x] == null || b.tl[x] == null ? null : a.tl[x] + (b.tl[x] - a.tl[x]) * k; return o;
 }
-function rampBox() {
+function ramps() {
   const now = load4(data.status?.training_load), R = data.ramp || {}, one = (title, t, l) => {
     const a = l || (t ? histLoad(t) : null), w = ((data.at || Date.now()) - t) / (7 * DAY), ok = now && a && a.total !== null && now.total !== null && w > 0, per = k => ok && now[k] !== null && a[k] !== null ? (now[k] - a[k]) / w : null;
     return { title, t, a, w, ok, per };
   }, L = [one('Since ' + dm(rampStart()), rampStart(), R.start === rampStart() ? R.s : null), one('Last 4 weeks', R.t28 || Date.now() - 28 * DAY, R.m)];
-  return `<section><h2>Ramp rate</h2><div class="stats ramp">${L.map(x => stat(sign(x.per('total'), 1), x.title + ', a week', x.ok ? `${f(x.a.total, 1)} to ${f(now.total, 1)} over ${f(x.w, 1)} weeks` : 'Not enough data')).join('')}</div>
-    <div class="scroll" style="margin-top:12px"><table><thead><tr><th>XSS/day, a week</th><th>Low</th><th>High</th><th>Peak</th></tr></thead><tbody>${L.map(x => `<tr><td>${esc(x.title)}</td>${SYS.map(s => `<td>${sign(x.per(s[0]), 2)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
-    <p class="mute">How much your daily training load has changed per week, on average.</p></section>`;
+  return { now, L };
 }
-function fitness() {
-  const s = nowSig(), pts = sigPts(), kg = num(data.info?.weight), m28 = before(pts, 28), d28 = m28 && s.ftp ? s.ftp - m28.sig.ftp : null;
+function rampBox({ now, L }) {
+  return `<section><h2>Ramp rate</h2><div class="stats ramp">${L.map(x => stat(sign(x.per('total'), 1), x.title + ', a week', x.ok ? `${f(x.a.total, 1)} to ${f(now.total, 1)} over ${f(x.w, 1)} weeks` : 'Not enough data')).join('')}</div>
+    <p class="mute">How much your daily training load (XSS a day) has changed per week, on average.</p>
+    <details><summary>Split by Low, High and Peak</summary><div class="scroll"><table><thead><tr><th>A week</th><th>Low</th><th>High</th><th>Peak</th></tr></thead><tbody>${L.map(x => `<tr><td>${esc(x.title)}</td>${SYS.map(s => `<td>${sign(x.per(s[0]), 2)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details></section>`;
+}
+function today() {
+  const s = nowSig(), pts = sigPts(), kg = num(data.info?.weight), m28 = before(pts, 28), d28 = m28 && s.ftp ? s.ftp - m28.sig.ftp : null, st = data.status || {}, rd = st.recovery_days || {}, now = text(st.freshness), R = ramps();
   const low = Math.min(...pts.map(p => p.sig.ftp), s.ftp || Infinity), best = Math.max(...pts.map(p => p.sig.ftp), s.ftp || 0), gap = s.ftp ? cfg.goal - s.ftp : null;
   const pct = s.ftp && cfg.goal > low ? Math.max(2, Math.min(100, (s.ftp - low) / (cfg.goal - low) * 100)) : gap <= 0 ? 100 : 0;
-  $('#hero').innerHTML = `<h1>Threshold Power</h1><div class="big">${f(s.ftp)}<small> W</small></div>
-    <p>${gap === null ? 'Xert has no threshold for you yet.' : gap > 0 ? f(gap) + ' W to your ' + f(cfg.goal) + ' W goal' : 'You\'re at or above your ' + f(cfg.goal) + ' W goal'}${d28 === null ? '' : ', ' + sign(d28) + ' W in 28 days'}</p>
-    <div class="bar"><i style="width:${pct}%"></i></div><div class="ends"><span>${isFinite(low) ? f(low) + ' W, 12-month low' : ''}</span><span>${f(cfg.goal)} W goal</span></div>
-    <div class="stats">${stat(kg && s.ftp ? f(s.ftp / kg, 2) : '–', 'W/kg')}${stat(best ? f(best) : '–', '12-month best, W')}</div>`;
-  const b90 = before(pts, 90), ch = k => b90 && s[k] !== null && b90.sig[k] !== null ? sign(s[k] - b90.sig[k], MET[k][2], MET[k][1]) + ' in 90 days' : '';
-  const st = data.status || {}, tl = load4(st.training_load), rl = load4(st.recovery_load);
-  $('#main').innerHTML = `${recovery()}${rampBox()}
-  <section><h2>Your fitness signature</h2><div class="stats">${Object.entries(MET).map(([k, m]) => stat(f(s[k], m[2], m[1]), m[0], ch(k))).join('')}</div>
+  const at = nextRide(), fr = text((data.rideAt === at ? data.rec : null)?.freshness), day = DAYS[cfg.day], info = data.info || {}, tx = load4(info.target_xss), rode = data.rides.some(r => ymd(r.t) === ymd(Date.now()));
+  const plan = data.hist.filter(p => p.planned && !(rode && ymd(p.t) === ymd(Date.now())) && p.t >= new Date().setHours(0, 0, 0, 0) && p.t < at - 36e5 && ymd(p.t) !== ymd(at));
+  const dated = cfg.ride.includes(day) ? '' : day + ' ', late = SYS.filter(([k]) => num(rd[k]) !== null && Date.now() + rd[k] * DAY > at).map(x => x[1]);
+  $('#hero').innerHTML = `<h1>Right now you're</h1><div class="big word">${esc(now) || 'Not known'}</div><p>${/very tired/i.test(now) ? 'Rest recommended. ' : ''}${tx ? (tx.total > 0 ? f(tx.total) + ' XSS left in Xert\'s target today.' : 'Nothing left in Xert\'s target today.') : ''}</p>
+    <div class="stats">${stat(f(s.ftp, 0, ' W'), 'Threshold', kg && s.ftp ? f(s.ftp / kg, 2) + ' W/kg' : '')}${stat(sign(R.L[1].per('total'), 1), 'Ramp a week, last 4 weeks')}</div>`;
+  $('#main').innerHTML = `
+  <section><h2>Recovery</h2><div class="rec">${SYS.map(([k, n, c]) => { const d = num(rd[k]); return `<div style="border-color:${c}"><b>${left(d)}</b><span>${n}</span>${d > 0 ? `<small>${when(Date.now() + d * DAY, d < 6 ? { weekday: 'short', hour: 'numeric' } : { day: 'numeric', month: 'short' })}</small>` : ''}</div>`; }).join('')}</div>
+    <div class="next"><b>${esc(cfg.ride)}, ${dated}${when(at, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</b><p>${fr ? 'Xert projects you\'ll be <b>' + esc(fr) + '</b>. ' : ''}${SYS.some(([k]) => num(rd[k]) !== null) ? (late.length ? late.join(', ').replace(/, (\w+)$/, ' and $1') + ' won\'t have recovered by then.' : 'All three systems will have recovered by then.') : ''} Riding before then pushes this back.</p></div></section>
+  ${plan.length || (tx?.total > 0) || info.wotd?.name ? `<section><h2>Coming up</h2>${tx?.total > 0 ? `<p>Left in today's target: <b>${f(tx.total)} XSS</b> (Low ${f(tx.low)}, High ${f(tx.high, 1)}, Peak ${f(tx.peak, 1)})</p>` : ''}${info.wotd?.name ? `<p>Xert suggests: <b>${esc(info.wotd.name)}</b></p>` : ''}${plan.map(p => `<div class="sys"><span>${esc(p.name || 'Planned session')}</span><span>${when(p.t, { weekday: 'short', day: 'numeric', month: 'short' })}</span></div>`).join('')}</section>` : ''}
+  <section><h2>Threshold goal</h2><p><b>${f(s.ftp, 0, ' W')}</b>${gap === null ? '' : gap > 0 ? ', ' + f(gap) + ' W to go' : ', goal reached'}${d28 === null ? '' : ', ' + sign(d28) + ' W in 28 days'}</p><div class="bar track"><i style="width:${pct}%"></i></div><div class="ends mute"><span>${isFinite(low) ? f(low) + ' W, year low' : ''}</span><span>${best ? f(best) + ' W, year best' : ''}</span><span>${f(cfg.goal)} W goal</span></div></section>
+  ${rampBox(R)}`;
+}
+// Fitness charts, shown under the ride list
+function fitnessCharts() {
+  const s = nowSig(), pts = sigPts(), b90 = before(pts, 90), ch = k => b90 && s[k] !== null && b90.sig[k] !== null ? sign(s[k] - b90.sig[k], MET[k][2], MET[k][1]) + ' in 90 days' : '', st = data.status || {}, tl = load4(st.training_load), rl = load4(st.recovery_load);
+  $('#fit').innerHTML = `
+  <section><h2>Fitness signature</h2><div class="stats">${Object.entries(MET).map(([k, m]) => stat(f(s[k], m[2], m[1]), m[0], ch(k))).join('')}</div>
     ${picks('metric', [['ftp', 'Threshold'], ['ltp', 'Lower'], ['hie', 'HIE'], ['pp', 'Peak']], ui.metric)}
     <div id="c1" data-label="${MET[ui.metric][0]} over time"></div><div class="key"><span><i style="background:var(--alt);border-radius:50%"></i>Breakthrough ride</span></div>
     ${picks('range', [[90, '3 months'], [182, '6 months'], [365, '12 months']], ui.range)}<div id="t1"></div></section>
-  <section><h2>Training load</h2><div class="stats">${stat(f(tl?.total, 1), 'Training load, XSS a day')}${stat(f(rl?.total, 1), 'Recovery load, XSS a day')}${stat(f(num(st.stars), 1), 'Stars out of 5', esc(text(st.level)))}${stat(esc(text(st.freshness)) || '–', 'Freshness now')}</div>
+  <section><details id="load" ${ui.load ? 'open' : ''}><summary><h2>Training load</h2></summary><div class="stats">${stat(f(tl?.total, 1), 'Training load, XSS a day')}${stat(f(rl?.total, 1), 'Recovery load, XSS a day')}${stat(f(num(st.stars), 1), 'Stars out of 5', esc(text(st.level)))}</div>
     <div id="c2" data-label="Training load and recovery load over time"></div><div class="key"><span><i style="background:var(--low)"></i>Training load</span><span><i style="background:var(--alt)"></i>Recovery load</span></div>
-    <p class="mute">Recovery load above training load means you've recently done more than you're used to.</p><div id="t2"></div></section>
-  <section><h2>Load by system</h2><div class="scroll"><table><thead><tr><th>XSS a day</th><th>Low</th><th>High</th><th>Peak</th></tr></thead><tbody>${[['Training', tl], ['Recovery', rl]].map(([n, o]) => `<tr><td>${n}</td>${SYS.map(x => `<td>${f(o?.[x[0]], 1)}</td>`).join('')}</tr>`).join('')}</tbody></table></div><p class="mute">Low is endurance, High is around threshold, Peak is short hard efforts.</p></section>`;
+    <p class="mute">Recovery load above training load means you've recently done more than you're used to.</p>
+    <div class="scroll"><table><thead><tr><th>XSS a day</th><th>Low</th><th>High</th><th>Peak</th></tr></thead><tbody>${[['Training', tl], ['Recovery', rl]].map(([n, o]) => `<tr><td>${n}</td>${SYS.map(x => `<td>${f(o?.[x[0]], 1)}</td>`).join('')}</tr>`).join('')}</tbody></table></div><div id="t2"></div></details></section>`;
   const from = Date.now() - ui.range * DAY, k = ui.metric, M = MET[k], win = pts.filter(p => p.t >= from && p.sig[k] !== null), lw = done().filter(p => p.t >= from && p.tl && p.rl);
   lines($('#c1'), { series: [{ name: M[0], color: 'var(--low)', pts: win.map(p => [p.t, p.sig[k]]) }], unit: M[1], dec: M[2], goal: k === 'ftp' ? +cfg.goal : null, dots: win.filter(p => p.bt).map(p => [p.t, p.sig[k]]) });
   lines($('#c2'), { zero: true, dec: 1, series: [{ name: 'Training load', color: 'var(--low)', pts: lw.map(p => [p.t, p.tl.total]) }, { name: 'Recovery load', color: 'var(--alt)', pts: lw.map(p => [p.t, p.rl.total]) }] });
   $('#t1').innerHTML = table(['Date', 'TP', 'LTP', 'HIE', 'PP'], [...win].reverse().map(p => [dm(p.t) + (p.bt ? ' ★' : ''), f(p.sig.ftp), f(p.sig.ltp), f(p.sig.hie, 1), f(p.sig.pp)]));
   $('#t2').innerHTML = table(['Date', 'Training', 'Recovery', 'Form'], [...lw].reverse().map(p => [dm(p.t), f(p.tl.total, 1), f(p.rl.total, 1), f(p.form, 1)]));
+  $('#load').ontoggle = e => { ui.load = e.target.open; };
 }
 function isGroup(r) { const d = new Date(r.t), [h] = cfg.time.split(':').map(Number); return r.name.toLowerCase().includes(cfg.ride.toLowerCase()) || (r.dur >= 1800 && !/^zwift/i.test(r.name) && d.getDay() === +cfg.day && Math.abs(d.getHours() - h) <= 2); }
-function group() {
-  const at = nextRide(), rec = data.rideAt === at ? data.rec : null, st = data.status || {}, hrs = (at - Date.now()) / 36e5, day = DAYS[cfg.day];
-  const fr = text(rec?.freshness);
-  const rodeToday = data.rides.some(r => ymd(r.t) === ymd(Date.now()));   // today's session is done once you've ridden
-  const plan = data.hist.filter(p => p.planned && !(rodeToday && ymd(p.t) === ymd(Date.now())) && p.t >= new Date().setHours(0, 0, 0, 0) && p.t < at - 36e5 && ymd(p.t) !== ymd(at));
-  $('#hero').innerHTML = `<h1>${esc(cfg.ride)}, ${when(at, { ...(cfg.ride.includes(day) ? {} : { weekday: 'long' }), day: 'numeric', month: 'short' })}</h1><div class="big word">${esc(fr) || 'No projection'}</div>
-    <p>${fr ? 'Xert\'s projected freshness for ' + when(at, { hour: 'numeric', minute: '2-digit' }) + '. Riding more before then will change it.' : 'Xert didn\'t return a projection for this ride.'}</p>
-    <div class="stats">${stat(hrs < 48 ? f(hrs) + ' h' : f(hrs / 24, 1) + ' d', 'Until the ride')}${stat(esc(text(st.freshness)) || '–', 'Freshness now')}${stat(f(plan.length), 'Planned sessions before it')}</div>`;
-  const rd = st.recovery_days || {}, info = data.info || {}, tx = load4(info.target_xss);
-  $('#main').innerHTML = `<section id="shoot"></section>${recovery()}<section><h2>Recovered in time?</h2>${SYS.map(([k, n, c]) => { const d = num(rd[k]), ok = Date.now() + d * DAY <= at; return `<div class="sys"><span><i class="dot" style="background:${c}"></i>${n}, ${{ low: 'endurance', high: 'around threshold', peak: 'short hard efforts' }[k]}</span><span>${d === null ? 'Not known' : d <= 0 ? 'Recovered now' : ok ? '✓ Before the ride' : '✕ Not by the ride'}</span><span class="mute">${d > 0 ? 'Ready ' + when(Date.now() + d * DAY, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric' }) : ''}</span></div>`; }).join('')}<p class="mute">Anything you ride between now and then pushes these back.</p></section>
-  <section><h2>Before ${day}</h2>${tx ? `<p>Left in Xert's target today: <b>${f(tx.total)} XSS</b> (Low ${f(tx.low)}, High ${f(tx.high, 1)}, Peak ${f(tx.peak, 1)})</p>` : ''}${info.wotd?.name ? `<p>Suggested workout: <b>${esc(info.wotd.name)}</b></p>` : ''}
-    ${plan.length ? plan.map(p => `<div class="sys"><span>${esc(p.name || 'Planned session')}</span><span>${when(p.t, { weekday: 'short', day: 'numeric', month: 'short' })}</span></div>`).join('') : '<p class="mute">Nothing planned in Xert before the ride.</p>'}</section>`;
-  drawShoots(); readShoots();
-}
+function loops() { $('#main').innerHTML = '<section id="shoot"></section>'; drawShoots(); loadYear(); }
 const row = r => `<button class="ride" data-ride="${esc(r.path)}"><b>${esc(r.name)} ${r.bt ? '<span class="tag">Breakthrough</span>' : ''}</b><span class="n">${f(r.xss?.total)} XSS</span><span class="mute">${dmy(r.t)}</span><span class="mute r">${hm(r.dur)}</span></button>`;
 function ridesView() {
   const wk = t => { const d = new Date(t); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return d; }, weeks = [], w0 = wk(Date.now());
@@ -464,18 +482,19 @@ function ridesView() {
     <div class="stats">${stat(f(W.n), W.n === 1 ? 'Ride' : 'Rides')}${stat(hm(W.h), 'Riding time')}${stat(f(P.reduce((a, w) => a + w.n, 0) / 4, 1), 'Rides a week, 4-week average')}${stat(f(data.rides.filter(r => r.bt && r.t > Date.now() - 84 * DAY).length), 'Breakthroughs in 12 weeks')}</div>`;
   $('#main').innerHTML = `<section><h2>Weekly strain</h2><div id="c4" data-label="Weekly XSS for 12 weeks"></div>${KEY}${table(['Week of', 'Rides', 'Time', 'Low', 'High', 'Peak'], [...weeks].reverse().map(w => [w.label, w.n, hm(w.h), f(w.v.low), f(w.v.high, 1), f(w.v.peak, 1)]))}</section>
   <section><h2>Your rides</h2>${picks('filter', [['all', 'All'], ['bt', 'Breakthroughs'], ['group', esc(cfg.ride)], ['long', '2 hours+']], ui.filter)}
-    <label>Search by name<input id="q" type="search" value="${esc(ui.q)}"></label><div id="list"></div><button id="more" class="cta">Load 12 older weeks</button></section>`;
-  stacks($('#c4'), weeks); fillList();
+    <label>Search by name<input id="q" type="search" value="${esc(ui.q)}"></label><div id="list"></div></section><div id="fit"></div>`;
+  stacks($('#c4'), weeks); fillList(); fitnessCharts();
   $('#q').oninput = e => { ui.q = e.target.value; fillList(); };
-  $('#more').onclick = async e => {
-    e.target.disabled = true; e.target.textContent = 'Loading'; const d = data, b = d.blocks;
-    try { const n = await Promise.all([rides(b), rides(b + 1), rides(b + 2)]); if (d !== data) return; d.rides = merge(d.rides, ...n); d.blocks = b + 3; d.since = Date.now() - d.blocks * 28 * DAY; if (ui.tab === 'rides') fillList(); } catch (x) { fail('Couldn\'t load older rides: ' + x.message); }
-    e.target.disabled = false; e.target.textContent = 'Load 12 older weeks';
-  };
 }
 function fillList() {
   const q = ui.q.trim().toLowerCase(), l = data.rides.filter(r => (ui.filter === 'bt' ? r.bt : ui.filter === 'group' ? isGroup(r) : ui.filter === 'long' ? r.dur >= 7200 : true) && (!q || r.name.toLowerCase().includes(q)));
-  $('#list').innerHTML = l.length ? `<p class="mute">${l.length} since ${dmo(Date.now() - data.blocks * 28 * DAY)}</p>` + l.map(row).join('') : '<p class="mute">No rides match.</p>';
+  $('#list').innerHTML = l.length ? `<p class="mute">${l.length} since ${dmo(Date.now() - data.blocks * 28 * DAY)}</p>` + (ui.all ? l : l.slice(0, 10)).map(row).join('') + (l.length > 10 && !ui.all ? `<button id="more" class="cta">Show all ${l.length}</button>` : '') + (ui.all && data.blocks < BLOCKS ? '<button id="more" class="cta">Load 12 older weeks</button>' : '') : '<p class="mute">No rides match.</p>';
+  const m = $('#more'); if (m) m.onclick = ui.all ? olderRides : () => { ui.all = true; fillList(); };
+}
+async function olderRides(e) {
+  e.target.disabled = true; e.target.textContent = 'Loading'; const d = data, b = d.blocks;
+  try { const n = await Promise.all([0, 1, 2].filter(i => b + i < BLOCKS).map(i => rides(b + i))); if (d !== data) return; d.rides = merge(d.rides, ...n); d.blocks = Math.min(BLOCKS, b + 3); d.since = Date.now() - d.blocks * 28 * DAY; if (!demo) store.set('cache', d); } catch (x) { fail('Couldn\'t load older rides: ' + x.message); }
+  if (ui.tab === 'rides') fillList();
 }
 function best(p, n) { if (p.length < n) return null; let s = 0, m = 0; for (let i = 0; i < p.length; i++) { s += p[i]; if (i >= n) s -= p[i - n]; if (i >= n - 1) m = Math.max(m, s); } return m / n; }
 let opened = 0;
@@ -509,10 +528,9 @@ async function openRide(path) {
 function render() {
   if (!data) return;
   rounds.splice(0).forEach(r => r.disconnect());
-  $('#grouptab').textContent = DAYS[cfg.day];
   document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === ui.tab));
   $('#sync').textContent = demo ? 'Sample data, not yours' : data.at ? 'Updated ' + when(data.at, { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : 'Not updated';
-  ({ fitness, group, rides: ridesView }[ui.tab] || fitness)();
+  ({ today, loops, rides: ridesView }[ui.tab] || today)();
 }
 function banner() {
   const n = $('#note'); n.hidden = !demo; if (!demo) return;
@@ -579,11 +597,12 @@ async function sample(path, q) {
 
 // ---------- Start ----------
 (async () => {
-  let msg = '';
+  let msg = ''; const took = takeRides();
   if (canConnect) { try { await finishSignIn(); } catch (e) { msg = e.message; } demo = !store.get('tok'); }
   banner();
   if (!demo) { data = store.get('cache'); if (data) render(); }
   await load(); if (msg) fail(msg);
+  if (took) { $('#sync').textContent = 'Added ' + took + ' checked rides'; if (demo) fail('Your ' + took + ' checked rides are saved here. Connect to Xert to see them.'); }
 })();
 }
 </script>
